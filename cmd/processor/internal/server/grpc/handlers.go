@@ -4,22 +4,15 @@ import (
 	"context"
 
 	"github.com/cockroachdb/errors"
-	"google.golang.org/protobuf/types/known/timestamppb"
-
 	protov1 "github.com/top-coins/pkg/api/proto/v1"
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (s *GRPCServer) GetCoinLastInfo(ctx context.Context, req *protov1.GetCoinLastInfoRequest) (*protov1.GetCoinLastInfoResponse, error) {
 	const fnName = "grpc server: get coin info"
 
-	ctx, stepSpan := s.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	coin, err := s.storage.GetCoinLastInfo(ctx, req.GetName())
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return nil, errors.Wrap(err, fnName)
 	}
 
@@ -33,11 +26,7 @@ func (s *GRPCServer) GetCoinLastInfo(ctx context.Context, req *protov1.GetCoinLa
 		RequestTime: timestamppb.New(coin.RequestTime),
 	}
 
-	s.log.DebugContext(ctx,
-		"Coin info request handled",
-		clog.Attr("func", fnName),
-		clog.Attr("name", req.GetName()),
-	)
+	s.log.Debug("Coin info request handled", s.log.Attr("func", fnName), s.log.Attr("name", req.GetName()))
 
 	return &protov1.GetCoinLastInfoResponse{
 		Coin: &pCoin,
@@ -47,12 +36,8 @@ func (s *GRPCServer) GetCoinLastInfo(ctx context.Context, req *protov1.GetCoinLa
 func (s *GRPCServer) GetCoinHistory(ctx context.Context, req *protov1.GetCoinHistoryRequest) (*protov1.GetCoinHistoryResponse, error) {
 	const fnName = "grpc server: get coin history"
 
-	ctx, stepSpan := s.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	history, err := s.storage.GetCoinHistory(ctx, req.GetName(), req.GetSinceTime().AsTime())
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return nil, errors.Wrap(err, fnName)
 	}
 
@@ -70,12 +55,7 @@ func (s *GRPCServer) GetCoinHistory(ctx context.Context, req *protov1.GetCoinHis
 		})
 	}
 
-	s.log.DebugContext(ctx,
-		"Coin history request handled",
-		clog.Attr("func", fnName),
-		clog.Attr("name", req.GetName()),
-		clog.Attr("count", len(pHistory)),
-	)
+	s.log.Debug("Coin history request handled", s.log.Attr("func", fnName), s.log.Attr("name", req.GetName()), s.log.Attr("count", len(pHistory)))
 
 	return &protov1.GetCoinHistoryResponse{
 		History: pHistory,

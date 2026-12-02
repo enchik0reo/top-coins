@@ -4,9 +4,7 @@ metadata:
   name: fetcher-config
 data:
   ENVIRONMENT: "debug"
-  CTX_TIMEOUT: "20s"
-  HTTP_TIMEOUT: "5s"
-  OTEL_COLLECTOR_ADDRESS: otel-collector.observability.svc.cluster.local:4317
+  TIMEOUT: "5s"
   FETCHER_SENDER: "kafka"
   FETCH_TICKER: "30s"
   FETCHER_NAME: "crypto-fetcher"

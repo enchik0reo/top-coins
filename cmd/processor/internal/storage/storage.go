@@ -6,8 +6,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/logger"
 	"github.com/top-coins/pkg/models"
 )
 
@@ -23,17 +22,15 @@ type cache interface {
 }
 
 type StorageService struct {
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
+	log *logger.CustomLogger
 
 	database database
 	cache    cache
 }
 
-func NewStorageService(database database, cache cache, log *clog.CustomLogger, t *ctrace.CustomTracer) *StorageService {
+func NewStorageService(database database, cache cache, log *logger.CustomLogger) *StorageService {
 	return &StorageService{
-		log:    log,
-		tracer: t,
+		log: log,
 
 		database: database,
 		cache:    cache,
@@ -43,28 +40,24 @@ func NewStorageService(database database, cache cache, log *clog.CustomLogger, t
 func (s *StorageService) GetCoinLastInfo(ctx context.Context, coinName string) (models.CoinInfo, error) {
 	const fnName = "storage service: get coin last info"
 
-	ctx, stepSpan := s.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	coin, err := s.cache.GetCoinInfo(ctx, coinName)
 	if err == nil {
-		s.log.DebugContext(ctx, "Coin last info loaded from cache", clog.Attr("func", fnName), clog.Attr("key", coinName))
+		s.log.Debug("Coin last info loaded from cache", s.log.Attr("func", fnName), s.log.Attr("key", coinName))
 
 		return coin, nil
 	}
 	if errors.Is(err, models.ErrNotFound) {
-		s.log.DebugContext(ctx, "Key doesn't exist in cache", clog.Attr("key", coinName), clog.Attr("func", fnName))
+		s.log.Debug("Key doesn't exist in cache", s.log.Attr("key", coinName), s.log.Attr("func", fnName))
 	} else {
-		s.log.ErrorContext(ctx, "Can't get key in cache", clog.Attr("key", coinName), clog.Attr("func", fnName))
+		s.log.Error("Can't get key in cache", s.log.Attr("key", coinName), s.log.Attr("func", fnName))
 	}
 
 	coin, err = s.database.GetCoinLastInfo(ctx, coinName)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
-	s.log.DebugContext(ctx, "Coin last info loaded from database", clog.Attr("func", fnName), clog.Attr("name", coinName))
+	s.log.Debug("Coin last info loaded from database", s.log.Attr("func", fnName), s.log.Attr("name", coinName))
 
 	return coin, nil
 }
@@ -72,21 +65,12 @@ func (s *StorageService) GetCoinLastInfo(ctx context.Context, coinName string) (
 func (s *StorageService) GetCoinHistory(ctx context.Context, coinName string, sinceTime time.Time) ([]models.CoinInfo, error) {
 	const fnName = "storage service: get coin history"
 
-	ctx, stepSpan := s.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	history, err := s.database.GetCoinHistory(ctx, coinName, sinceTime)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return nil, errors.Wrap(err, fnName)
 	}
 
-	s.log.DebugContext(ctx,
-		"Coin history loaded",
-		clog.Attr("func", fnName),
-		clog.Attr("name", coinName),
-		clog.Attr("count", len(history)),
-	)
+	s.log.Debug("Coin history loaded", s.log.Attr("func", fnName), s.log.Attr("name", coinName), s.log.Attr("count", len(history)))
 
 	return history, nil
 }
@@ -94,31 +78,20 @@ func (s *StorageService) GetCoinHistory(ctx context.Context, coinName string, si
 func (s *StorageService) SaveCoinInfo(ctx context.Context, coinName string, coinsInfo []models.CoinInfo) error {
 	const fnName = "storage service: save coin info"
 
-	ctx, stepSpan := s.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	if err := s.database.SaveCoinInfo(ctx, coinsInfo); err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
 	coin, err := s.database.GetCoinLastInfo(ctx, coinName)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
 	if err := s.cache.SetValue(ctx, coinName, coin); err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
-	s.log.DebugContext(ctx,
-		"Coin info saved to database and cache",
-		clog.Attr("func", fnName),
-		clog.Attr("name", coinName),
-		clog.Attr("count", len(coinsInfo)),
-	)
+	s.log.Debug("Coin info saved to database and cache", s.log.Attr("func", fnName), s.log.Attr("name", coinName), s.log.Attr("count", len(coinsInfo)))
 
 	return nil
 }

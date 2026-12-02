@@ -9,22 +9,19 @@ import (
 	"github.com/segmentio/kafka-go"
 
 	"github.com/top-coins/cmd/fetcher/internal/config"
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/logger"
 	"github.com/top-coins/pkg/models"
 )
 
 var ErrEmptyBrokers = errors.New("empty brokers list")
 
 type KafkaProducer struct {
-	cfg    *config.KafkaProducer
 	writer *kafka.Writer
-
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
+	cfg    *config.KafkaProducer
+	log    *logger.CustomLogger
 }
 
-func NewKafkaProducer(cfg *config.KafkaProducer, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*KafkaProducer, error) {
+func NewKafkaProducer(cfg *config.KafkaProducer, log *logger.CustomLogger) (*KafkaProducer, error) {
 	const fnName = "new kafka producer"
 
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeot)
@@ -52,11 +49,9 @@ func NewKafkaProducer(cfg *config.KafkaProducer, log *clog.CustomLogger, tr *ctr
 	}
 
 	return &KafkaProducer{
-		cfg:    cfg,
 		writer: w,
-
+		cfg:    cfg,
 		log:    log,
-		tracer: tr,
 	}, nil
 }
 
@@ -66,37 +61,28 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinsInfo []models.CoinInfo
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeot)
 	defer cancel()
 
-	ctx, stepSpan := p.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	keyBytes := []byte(coinsInfo[0].Name)
 
 	valueBytes, err := json.Marshal(coinsInfo)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
-
 		return errors.Wrap(err, fnName)
 	}
 
-	headers := models.InjectTraceContextInKafkaHeaders(ctx, []kafka.Header{
-		{Key: "source", Value: []byte(p.cfg.SourceName)},
-		{Key: "content-type", Value: []byte("application/json")},
-	})
-
 	message := kafka.Message{
-		Key:     keyBytes,
-		Value:   valueBytes,
-		Headers: headers,
-		Time:    time.Now(),
+		Key:   keyBytes,
+		Value: valueBytes,
+		Headers: []kafka.Header{
+			{Key: "source", Value: []byte(p.cfg.SourceName)},
+			{Key: "content-type", Value: []byte("application/json")},
+		},
+		Time: time.Now(),
 	}
 
 	if err := p.writer.WriteMessages(ctx, message); err != nil {
-		ctrace.FailSpan(stepSpan, err)
-
 		return errors.Wrap(err, fnName)
 	}
 
-	p.log.DebugContext(ctx, "Coin info published to kafka", clog.Attr("func", fnName), clog.Attr("count", len(coinsInfo)), clog.Attr("topic", p.cfg.KafkaInfoTopic))
+	p.log.Debug("Coin info published to kafka", p.log.Attr("func", fnName), p.log.Attr("count", len(coinsInfo)), p.log.Attr("topic", p.cfg.KafkaInfoTopic))
 
 	return nil
 }

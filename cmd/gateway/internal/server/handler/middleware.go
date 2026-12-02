@@ -1,18 +1,17 @@
 package handler
 
 import (
-	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/logger"
 )
 
-func corsSettingsMw(domains []string) func(next http.Handler) http.Handler {
+func corsSettings(domains []string) func(next http.Handler) http.Handler {
 	h := cors.Handler(cors.Options{
 		AllowedOrigins:   domains,
 		AllowedMethods:   []string{http.MethodGet, http.MethodPost},
@@ -24,46 +23,34 @@ func corsSettingsMw(domains []string) func(next http.Handler) http.Handler {
 	return h
 }
 
-func loggerMw(log *clog.CustomLogger) func(next http.Handler) http.Handler {
+func loggerMw(log *logger.CustomLogger) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		log := log.With(
-			clog.Attr("component", "middleware/logger"),
+			slog.String("component", "middleware/logger"),
 		)
 
 		fn := func(w http.ResponseWriter, r *http.Request) {
 			entry := log.With(
-				clog.Attr("method", r.Method),
-				clog.Attr("path", r.URL.Path),
-				clog.Attr("remote_addr", r.RemoteAddr),
-				clog.Attr("user_agent", r.UserAgent()),
-				clog.Attr("request_id", middleware.GetReqID(r.Context())),
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.String("remote_addr", r.RemoteAddr),
+				slog.String("user_agent", r.UserAgent()),
+				slog.String("request_id", middleware.GetReqID(r.Context())),
 			)
 
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			t1 := time.Now()
 			defer func() {
-				entry.DebugContext(r.Context(), "request completed",
-					clog.Attr("status", ww.Status()),
-					clog.Attr("bytes", ww.BytesWritten()),
-					clog.Attr("duration", time.Since(t1)),
+				entry.Debug("request completed",
+					slog.Int("status", ww.Status()),
+					slog.Int("bytes", ww.BytesWritten()),
+					slog.Duration("duration", time.Since(t1)),
 				)
 			}()
 
 			next.ServeHTTP(ww, r)
 		}
 
-		return http.HandlerFunc(fn)
-	}
-}
-
-func traceMw(tracer *ctrace.CustomTracer) func(next http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		fn := func(w http.ResponseWriter, r *http.Request) {
-			ctx, span := tracer.StartNewRootSpan(r.Context(), fmt.Sprintf("%s: %s", r.Method, r.URL.Path))
-			defer span.End()
-
-			next.ServeHTTP(w, r.WithContext(ctx))
-		}
 		return http.HandlerFunc(fn)
 	}
 }

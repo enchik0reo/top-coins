@@ -6,8 +6,7 @@ import (
 	"time"
 
 	"github.com/top-coins/cmd/fetcher/internal/contract"
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/logger"
 )
 
 var (
@@ -18,15 +17,13 @@ var (
 type CoinsClient struct {
 	timeout    time.Duration
 	httpClient http.Client
-	log        *clog.CustomLogger
-	tracer     *ctrace.CustomTracer
+	log        *logger.CustomLogger
 }
 
-func NewCoinsClient(tm time.Duration, log *clog.CustomLogger, tr *ctrace.CustomTracer) *CoinsClient {
+func NewCoinsClient(tm time.Duration, log *logger.CustomLogger) *CoinsClient {
 	cc := CoinsClient{
 		timeout: tm,
 		log:     log,
-		tracer:  tr,
 	}
 
 	cc.httpClient = http.Client{
