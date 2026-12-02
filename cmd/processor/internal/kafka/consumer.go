@@ -7,22 +7,19 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/segmentio/kafka-go"
 	"github.com/top-coins/cmd/processor/internal/config"
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/logger"
 	"github.com/top-coins/pkg/models"
 )
 
 var ErrEmptyInfo = errors.New("empty information field")
 
 type KafkaConsumer struct {
-	reader *kafka.Reader
-
 	cfg    *config.Kafka
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
+	log    *logger.CustomLogger
+	reader *kafka.Reader
 }
 
-func newKafkaConsumer(cfg *config.Kafka, log *clog.CustomLogger, t *ctrace.CustomTracer) *KafkaConsumer {
+func newKafkaConsumer(cfg *config.Kafka, log *logger.CustomLogger) *KafkaConsumer {
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:        cfg.Brokers,
 		Topic:          cfg.CoinInfoTopic,
@@ -35,19 +32,17 @@ func newKafkaConsumer(cfg *config.Kafka, log *clog.CustomLogger, t *ctrace.Custo
 	})
 
 	return &KafkaConsumer{
-		reader: r,
 		cfg:    cfg,
 		log:    log,
-		tracer: t,
+		reader: r,
 	}
 }
 
 func (c *KafkaConsumer) StartConsume(ctx context.Context) (<-chan *CoinMessage, error) {
 	const fnName = "kafka consumer: consume"
-
 	outChan := make(chan *CoinMessage, 100)
 
-	c.log.DebugContext(ctx, "Kafka consumer started", clog.Attr("func", fnName), clog.Attr("topic", c.cfg.CoinInfoTopic))
+	c.log.Debug("Kafka consumer started", c.log.Attr("func", fnName), c.log.Attr("topic", c.cfg.CoinInfoTopic))
 
 	go func() {
 		defer close(outChan)
@@ -55,11 +50,26 @@ func (c *KafkaConsumer) StartConsume(ctx context.Context) (<-chan *CoinMessage, 
 		for {
 			select {
 			case <-ctx.Done():
-				c.log.DebugContext(ctx, "Kafka consumer stopped", clog.Attr("func", fnName))
+				c.log.Debug("Kafka consumer stopped", c.log.Attr("func", fnName))
 				return
 			default:
-				if err := c.processMessage(ctx, outChan); err != nil {
-					c.log.Error("Can't process message", clog.Attr("error", err), clog.Attr("func", fnName))
+				msg, err := c.reader.FetchMessage(ctx)
+				if err != nil {
+					if errors.Is(err, context.Canceled) {
+						return
+					}
+					c.log.Error("Can't fetch kafka message", c.log.Attr("error", err), c.log.Attr("func", fnName))
+
+					continue
+				}
+
+				coinMsg := c.mustProcessMessage(msg)
+
+				select {
+				case <-ctx.Done():
+					c.log.Debug("Kafka consumer stopped", c.log.Attr("func", fnName))
+					return
+				case outChan <- coinMsg:
 				}
 			}
 		}
@@ -68,82 +78,39 @@ func (c *KafkaConsumer) StartConsume(ctx context.Context) (<-chan *CoinMessage, 
 	return outChan, nil
 }
 
-func (c *KafkaConsumer) processMessage(ctx context.Context, outChan chan *CoinMessage) error {
-	const fnName = "process message"
+func (c *KafkaConsumer) mustProcessMessage(msg kafka.Message) *CoinMessage {
+	const fnName = "must process message "
 
-	ctx, stepSpan := c.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
-	msg, err := c.reader.FetchMessage(ctx)
-	if errors.Is(err, context.Canceled) {
-		c.log.DebugContext(ctx, "Kafka consumer stopped", clog.Attr("func", fnName))
-		return nil
-	}
-	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
-		c.log.ErrorContext(ctx, "Can't fetch kafka message", clog.Attr("error", err), clog.Attr("func", fnName))
-		return errors.Wrap(err, fnName)
-	}
-
-	coinMsg := c.mustReadMessage(ctx, msg)
-
-	select {
-	case <-ctx.Done():
-		c.log.DebugContext(ctx, "Kafka consumer stopped", clog.Attr("func", fnName))
-	case outChan <- coinMsg:
-		c.log.DebugContext(ctx,
-			"Coins info sended",
-			clog.Attr("func", fnName),
-			clog.Attr("coins_count", len(coinMsg.info)),
-		)
-	}
-
-	return nil
-}
-
-func (c *KafkaConsumer) mustReadMessage(baseCtx context.Context, msg kafka.Message) *CoinMessage {
-	const fnName = "must read message "
-
-	parentCtx := models.ExtractTraceContextFromKafkaHeaders(baseCtx, msg.Headers)
-	ctx, stepSpan := c.tracer.StartNewSpan(parentCtx, fnName)
-	defer stepSpan.End()
-
-	var commitFn = func(cCtx context.Context) error {
-		return c.reader.CommitMessages(cCtx, msg)
-	}
 	var coinsInfo []models.CoinInfo
 	if err := json.Unmarshal(msg.Value, &coinsInfo); err != nil {
-		c.log.ErrorContext(ctx, "Can't unmarshal kafka message value", clog.Attr("error", err), clog.Attr("func", fnName))
-		ctrace.FailSpan(stepSpan, err)
+		c.log.Error("Can't unmarshal kafka message value", c.log.Attr("error", err), c.log.Attr("func", fnName))
 
 		return &CoinMessage{
-			ctx:        ctx,
-			info:       coinsInfo,
-			err:        err,
-			commitFunc: commitFn,
+			info: coinsInfo,
+			err:  err,
+			commitFunc: func(cCtx context.Context) error {
+				return c.reader.CommitMessages(cCtx, msg)
+			},
 		}
 	}
 
-	c.log.DebugContext(ctx,
-		"Kafka message decoded",
-		clog.Attr("func", fnName),
-		clog.Attr("coins_count", len(coinsInfo)),
-		clog.Attr("offset", msg.Offset),
-	)
+	c.log.Debug("Kafka message decoded", c.log.Attr("func", fnName), c.log.Attr("coins", len(coinsInfo)), c.log.Attr("offset", msg.Offset))
 
 	if len(coinsInfo) == 0 {
 		return &CoinMessage{
-			ctx:        ctx,
-			info:       coinsInfo,
-			err:        ErrEmptyInfo,
-			commitFunc: commitFn,
+			info: coinsInfo,
+			err:  ErrEmptyInfo,
+			commitFunc: func(cCtx context.Context) error {
+				return c.reader.CommitMessages(cCtx, msg)
+			},
 		}
 	}
 
 	return &CoinMessage{
-		ctx:        ctx,
-		info:       coinsInfo,
-		commitFunc: commitFn,
+		info: coinsInfo,
+		commitFunc: func(cCtx context.Context) error {
+			return c.reader.CommitMessages(cCtx, msg)
+		},
 	}
 }
 

@@ -6,20 +6,18 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/redis/go-redis/v9"
+	"github.com/top-coins/pkg/logger"
 
 	"github.com/top-coins/cmd/processor/internal/config"
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
 )
 
 type RedisCache struct {
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
+	log *logger.CustomLogger
 
 	client *redis.Client
 }
 
-func NewCache(cfg config.Redis, log *clog.CustomLogger, t *ctrace.CustomTracer) *RedisCache {
+func NewCache(cfg config.Redis, log *logger.CustomLogger) *RedisCache {
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     cfg.Address,
 		Password: cfg.Password,
@@ -35,7 +33,6 @@ func NewCache(cfg config.Redis, log *clog.CustomLogger, t *ctrace.CustomTracer) 
 
 	return &RedisCache{
 		log:    log,
-		tracer: t,
 		client: rdb,
 	}
 }

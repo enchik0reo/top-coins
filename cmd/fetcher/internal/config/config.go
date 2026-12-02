@@ -20,28 +20,21 @@ const (
 type KafkaProducer struct {
 	KafkaBrokers   []string      `env:"KAFKA_BROKERS" env-required:"true" env-default:"localhost:9092" env-separator:","`
 	KafkaInfoTopic string        `env:"KAFKA_INFO_TOPIC" env-required:"true"`
-	SourceName     string        `env:"SERVICE_NAME" env-default:"fetcher"`
+	SourceName     string        `env:"FETCHER_NAME" env-default:"fetcher"`
 	Timeot         time.Duration `env:"KAFKA_TIMEOUT" env-default:"10s"`
 }
 
 type HttpClient struct {
-	Timeout time.Duration `env:"HTTP_TIMEOUT" env-default:"5s"`
-}
-
-type OtelCollector struct {
-	Address string `env:"OTEL_COLLECTOR_ADDRESS" env-required:"true"`
+	Timeout time.Duration `env:"TIMEOUT" env-default:"5s"`
 }
 
 type FetcherConfig struct {
-	ServiceName   models.ServiceName
-	Client        HttpClient
-	Kafka         KafkaProducer
-	OtelCollector OtelCollector
-	Sender        SenderType `env:"FETCHER_SENDER" env-default:"local"`
+	Client HttpClient
+	Kafka  KafkaProducer
+	Sender SenderType `env:"FETCHER_SENDER" env-default:"local"`
 
 	Env         models.Environment `env:"ENVIRONMENT" env-default:"local"`
 	FetchTicker time.Duration      `env:"FETCH_TICKER" env-default:"60s"`
-	CtxTimeout  time.Duration      `env:"CTX_TIMEOUT" env-default:"10s"`
 }
 
 func NewConfigFromEnv() (*FetcherConfig, error) {
@@ -52,8 +45,6 @@ func NewConfigFromEnv() (*FetcherConfig, error) {
 	if err := cleanenv.ReadEnv(&cfg); err != nil {
 		return nil, errors.Wrap(err, fnName)
 	}
-
-	cfg.ServiceName = models.Fetcher
 
 	return &cfg, nil
 }

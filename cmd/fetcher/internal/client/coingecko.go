@@ -7,8 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 
-	"github.com/top-coins/pkg/clog"
-	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/logger"
 	"github.com/top-coins/pkg/models"
 )
 
@@ -24,12 +23,14 @@ type coingeckoCoinInfo struct {
 type CoingeckoClient struct {
 	*CoinsClient
 	url string
+	log *logger.CustomLogger
 }
 
 func newCoingeckoClient(cl *CoinsClient) *CoingeckoClient {
 	bc := CoingeckoClient{
 		CoinsClient: cl,
 		url:         coingeckoURL,
+		log:         cl.log,
 	}
 
 	return &bc
@@ -38,52 +39,38 @@ func newCoingeckoClient(cl *CoinsClient) *CoingeckoClient {
 func (c *CoingeckoClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) {
 	const fnName = "Coingecko client: fetch info"
 
-	ctx, stepSpan := c.tracer.StartNewSpan(ctx, fnName)
-	defer stepSpan.End()
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
-			c.log.ErrorContext(ctx, "Fail to close response body", clog.Attr("error", err), clog.Attr("func", fnName))
+			c.log.Error("Fail to close response body", c.log.Attr("error", err), c.log.Attr("fnName", fnName))
 		}
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		err = errors.Wrap(ErrorStatusCode, fnName)
-		ctrace.FailSpan(stepSpan, err)
-		return models.CoinInfo{}, err
+		return models.CoinInfo{}, errors.Wrap(ErrorStatusCode, fnName)
 	}
 
 	info := coingeckoCoinInfo{}
 
 	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
 	coinInfo, err := c.mapCoin(info)
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
-	c.log.DebugContext(ctx,
-		"Coin info fetched",
-		clog.Attr("func", fnName),
-		clog.Attr("source", models.Coingecko),
-		clog.Attr("price", coinInfo.Price),
-	)
+	c.log.Debug("Coin info fetched", c.log.Attr("func", fnName), c.log.Attr("source", models.Coingecko), c.log.Attr("price", coinInfo.Price))
 
 	return coinInfo, nil
 }

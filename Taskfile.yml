@@ -38,7 +38,7 @@ tasks:
     desc: "Stop infrastructure in docker compose"
     cmd: docker compose -f deployments/docker-compose.infra.yml down -v
 
-# --- proto ---
+# --- contracts ---
   proto:
     desc: "Generate Go Protobuf contract"
     cmds:
@@ -48,21 +48,13 @@ tasks:
     generates:
       - pkg/api/proto/**/*.go
 
-# --- docker ---
+# --- app images ---
   docker:build:
-    desc: "Build all services Docker images when sources change"
-    sources:
-      - cmd/**/*
-      - pkg/**/*
-      - go.mod
-      - go.sum
-    generates:
-      - .task/docker-images.built
-    cmds:
+    desc: "Build all services Docker images"
+    cmds: 
       - task: build:fetcher
       - task: build:gateway
       - task: build:processor
-      - mkdir -p .task && date +%s > .task/docker-images.built
 
   build:fetcher:
     desc: "Build fetcher image"
@@ -104,6 +96,7 @@ tasks:
       - pkg/**/*
       - go.mod
       - go.sum
+      - Dockerfile*
     generates:
       - .task/kind-images.loaded
     cmds:

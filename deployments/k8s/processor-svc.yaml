@@ -7,7 +7,6 @@ data:
   GRPC_SERVER_ADDRESS: "0.0.0.0:50051"
   PROCESSOR_SENDER: "kafka"
   CTX_TIMEOUT: "20s"
-  OTEL_COLLECTOR_ADDRESS: otel-collector.observability.svc.cluster.local:4317
 
   KAFKA_BROKERS: "172.17.0.1:9092"
   KAFKA_INFO_TOPIC: "crypto.info"
