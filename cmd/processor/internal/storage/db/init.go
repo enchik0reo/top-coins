@@ -10,18 +10,20 @@ import (
 	_ "github.com/lib/pq"
 
 	"github.com/top-coins/cmd/processor/internal/config"
-	"github.com/top-coins/pkg/logger"
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 )
 
 type PSQLDatabase struct {
-	cfg *config.Postgres
-	log *logger.CustomLogger
+	cfg    *config.Postgres
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 
 	client *sql.DB
 }
 
-func NewDatabase(cfg *config.Postgres, log *logger.CustomLogger) *PSQLDatabase {
-	return &PSQLDatabase{cfg: cfg, log: log}
+func NewDatabase(cfg *config.Postgres, log *clog.CustomLogger, t *ctrace.CustomTracer) *PSQLDatabase {
+	return &PSQLDatabase{cfg: cfg, log: log, tracer: t}
 }
 
 func (d *PSQLDatabase) Connect(ctx context.Context, timeout time.Duration) error {

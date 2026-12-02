@@ -9,21 +9,29 @@ import (
 	"github.com/cockroachdb/errors"
 
 	"github.com/top-coins/cmd/fetcher/internal/contract"
-	"github.com/top-coins/pkg/logger"
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
 
 type CoinInfoCollector struct {
 	tickTimeout time.Duration
 	fetchers    []contract.CoinInfoFetcher
-	log         *logger.CustomLogger
+	log         *clog.CustomLogger
+	tracer      *ctrace.CustomTracer
 }
 
-func NewCoinInfoCollector(ticker time.Duration, fetchers []contract.CoinInfoFetcher, logger *logger.CustomLogger) *CoinInfoCollector {
+func NewCoinInfoCollector(
+	ticker time.Duration,
+	fetchers []contract.CoinInfoFetcher,
+	log *clog.CustomLogger,
+	tr *ctrace.CustomTracer,
+) *CoinInfoCollector {
 	return &CoinInfoCollector{
 		tickTimeout: ticker,
 		fetchers:    fetchers,
-		log:         logger,
+		log:         log,
+		tracer:      tr,
 	}
 }
 
@@ -34,56 +42,21 @@ func (c *CoinInfoCollector) StartCollect(ctx context.Context) chan []models.Coin
 
 	infoChan := make(chan []models.CoinInfo)
 
-	c.log.Debug("Coin info collection loop started", c.log.Attr("func", fnName))
+	c.log.Debug("Coin info collection loop started", clog.Attr("func", fnName))
 
 	go func() {
 		defer close(infoChan)
 		defer ticker.Stop()
-		defer c.log.Debug("Coin info collector stopped", c.log.Attr("func", fnName))
+		defer c.log.Debug("Coin info collector stopped", clog.Attr("func", fnName))
 
-		resInfo, err := c.getCoinInfo(ctx)
-		if err != nil {
-			c.log.Error("Failed to get coin info", c.log.Attr("error", err), c.log.Attr("fnName", fnName))
-
-			select {
-			case <-ctx.Done():
-				return
-			default:
-			}
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case infoChan <- resInfo:
-			if err == nil {
-				c.log.Debug("Coin info batch collected", c.log.Attr("func", fnName), c.log.Attr("count", len(resInfo)))
-			}
-		}
+		c.collectAndSend(ctx, infoChan)
 
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				resInfo, err := c.getCoinInfo(ctx)
-				if err != nil {
-					c.log.Error("Failed to get coin info", c.log.Attr("error", err), c.log.Attr("fnName", fnName))
-
-					select {
-					case <-ctx.Done():
-						return
-					default:
-						continue
-					}
-				}
-
-				select {
-				case <-ctx.Done():
-					return
-				case infoChan <- resInfo:
-					c.log.Debug("Coin info batch collected", c.log.Attr("func", fnName), c.log.Attr("count", len(resInfo)))
-				}
+				c.collectAndSend(ctx, infoChan)
 			}
 		}
 	}()
@@ -91,8 +64,33 @@ func (c *CoinInfoCollector) StartCollect(ctx context.Context) chan []models.Coin
 	return infoChan
 }
 
+func (c *CoinInfoCollector) collectAndSend(ctx context.Context, infoChan chan []models.CoinInfo) {
+	const fnName = "coin info collector: collect and send"
+
+	ctx, span := c.tracer.StartNewRootSpan(ctx, fnName)
+	defer span.End()
+
+	resInfo, err := c.getCoinInfo(ctx)
+	if err != nil {
+		ctrace.FailSpan(span, err)
+		c.log.ErrorContext(ctx, "Failed to get coin info", clog.Attr("error", err), clog.Attr("func", fnName))
+	}
+
+	select {
+	case <-ctx.Done():
+		return
+	case infoChan <- resInfo:
+		if err == nil {
+			c.log.DebugContext(ctx, "Coin info batch collected", clog.Attr("func", fnName), clog.Attr("count", len(resInfo)))
+		}
+	}
+}
+
 func (c *CoinInfoCollector) getCoinInfo(ctx context.Context) ([]models.CoinInfo, error) {
 	const fnName = "get coin info"
+
+	ctx, stepSpan := c.tracer.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
 
 	ctx, cancel := context.WithTimeout(ctx, c.tickTimeout/2)
 	defer cancel()
@@ -108,8 +106,15 @@ func (c *CoinInfoCollector) getCoinInfo(ctx context.Context) ([]models.CoinInfo,
 
 	for _, fetcher := range c.fetchers {
 		wg.Go(func() {
+			const gfnName = "fetch info"
+
+			ctx, gorutSpan := c.tracer.StartNewSpan(ctx, gfnName)
+			defer gorutSpan.End()
+
 			info, fetchErr := fetcher.FetchInfo(ctx)
 			if fetchErr != nil {
+				ctrace.FailSpan(gorutSpan, err)
+
 				mu.Lock()
 				err = errors.Join(err, fetchErr)
 				mu.Unlock()
@@ -134,7 +139,10 @@ func (c *CoinInfoCollector) getCoinInfo(ctx context.Context) ([]models.CoinInfo,
 	}
 
 	if len(resInfo) == 0 {
-		return nil, errors.Wrap(err, fnName)
+		err = errors.Wrap(err, fnName)
+		ctrace.FailSpan(stepSpan, err)
+
+		return nil, err
 	}
 
 	return resInfo, nil

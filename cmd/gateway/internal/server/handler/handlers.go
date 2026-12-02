@@ -8,32 +8,43 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
 
 var ErrInvalidCoinName = errors.New("invalid coin name")
 
 func (cr *CustomRouter) getCoinLastInfo() http.HandlerFunc {
-	const fnName = "get last coin info"
+	const fnName = "custom router: get last coin info"
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		parentSpan := ctrace.SpanFromCtx(ctx)
+		ctx, stepSpan := cr.tracer.StartNewSpan(ctx, fnName)
+		defer stepSpan.End()
+
 		defer func() {
 			if err := r.Body.Close(); err != nil {
-				cr.log.Error("Can't close body", cr.log.Attr("error", err), cr.log.Attr("func", fnName))
+				cr.log.ErrorContext(ctx, "Can't close body", clog.Attr("error", err), clog.Attr("func", fnName))
 			}
 		}()
 
 		rawCoinName := r.URL.Query().Get("name")
-		cr.log.Debug("Last coin info requested", cr.log.Attr("func", fnName), cr.log.Attr("name", rawCoinName))
+		cr.log.DebugContext(ctx, "Last coin info requested", clog.Attr("func", fnName), clog.Attr("name", rawCoinName))
 
-		ctx, cancel := context.WithTimeout(context.Background(), cr.timeout)
+		ctx, cancel := context.WithTimeout(ctx, cr.timeout)
 		defer cancel()
 
 		parsedCoinName, err := parseCoinName(rawCoinName)
 		if err != nil {
-			cr.log.Error("Can't parse coin name", cr.log.Attr("error", err), cr.log.Attr("func", fnName), cr.log.Attr("coin_name", rawCoinName))
+			ctrace.FailSpan(parentSpan, err)
+			ctrace.FailSpan(stepSpan, err)
 
-			cr.mustSendResponseJSON(w,
+			cr.log.ErrorContext(ctx, "Can't parse coin name", clog.Attr("error", err), clog.Attr("func", fnName), clog.Attr("coin_name", rawCoinName))
+
+			cr.mustSendResponseJSON(ctx, w,
 				http.StatusBadRequest,
 				map[string]any{"error": http.StatusText(http.StatusBadRequest)},
 			)
@@ -43,9 +54,12 @@ func (cr *CustomRouter) getCoinLastInfo() http.HandlerFunc {
 
 		coin, err := cr.coinClient.CoinLastInfo(ctx, string(parsedCoinName))
 		if err != nil {
-			cr.log.Error("Can't get last coin info", cr.log.Attr("error", err), cr.log.Attr("func", fnName))
+			ctrace.FailSpan(parentSpan, err)
+			ctrace.FailSpan(stepSpan, err)
 
-			cr.mustSendResponseJSON(w,
+			cr.log.ErrorContext(ctx, "Can't get last coin info", clog.Attr("error", err), clog.Attr("func", fnName), clog.Attr("coin_name", rawCoinName))
+
+			cr.mustSendResponseJSON(ctx, w,
 				http.StatusInternalServerError,
 				map[string]any{"error": http.StatusText(http.StatusInternalServerError)},
 			)
@@ -53,9 +67,9 @@ func (cr *CustomRouter) getCoinLastInfo() http.HandlerFunc {
 			return
 		}
 
-		cr.log.Debug("Last coin info sent", cr.log.Attr("func", fnName), cr.log.Attr("name", parsedCoinName))
+		cr.log.DebugContext(ctx, "Last coin info sent", clog.Attr("func", fnName), clog.Attr("name", parsedCoinName))
 
-		cr.mustSendResponseJSON(w,
+		cr.mustSendResponseJSON(ctx, w,
 			http.StatusOK,
 			map[string]any{"coin": coin},
 		)
@@ -63,27 +77,35 @@ func (cr *CustomRouter) getCoinLastInfo() http.HandlerFunc {
 }
 
 func (cr *CustomRouter) getCoinHistory() http.HandlerFunc {
-	const fnName = "get coin history"
+	const fnName = "custom router: get coin history"
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		parentSpan := ctrace.SpanFromCtx(ctx)
+		ctx, stepSpan := cr.tracer.StartNewSpan(ctx, fnName)
+		defer stepSpan.End()
+
 		defer func() {
 			if err := r.Body.Close(); err != nil {
-				cr.log.Error("Can't close body", cr.log.Attr("error", err), cr.log.Attr("func", fnName))
+				cr.log.ErrorContext(ctx, "Can't close body", clog.Attr("error", err), clog.Attr("func", fnName))
 			}
 		}()
 
 		rawCoinName := r.URL.Query().Get("name")
 		rawSinceTime := r.URL.Query().Get("since")
-		cr.log.Debug("Coin history requested", cr.log.Attr("func", fnName), cr.log.Attr("name", rawCoinName), cr.log.Attr("since", rawSinceTime))
+		cr.log.DebugContext(ctx, "Coin history requested", clog.Attr("func", fnName), clog.Attr("name", rawCoinName), clog.Attr("since", rawSinceTime))
 
-		ctx, cancel := context.WithTimeout(context.Background(), cr.timeout)
+		ctx, cancel := context.WithTimeout(ctx, cr.timeout)
 		defer cancel()
 
 		parsedCoinName, err := parseCoinName(rawCoinName)
 		if err != nil {
-			cr.log.Error("Can't parse coin name", cr.log.Attr("error", err), cr.log.Attr("func", fnName), cr.log.Attr("coin_name", rawCoinName))
+			ctrace.FailSpan(parentSpan, err)
+			ctrace.FailSpan(stepSpan, err)
 
-			cr.mustSendResponseJSON(w,
+			cr.log.ErrorContext(ctx, "Can't parse coin name", clog.Attr("error", err), clog.Attr("func", fnName), clog.Attr("coin_name", rawCoinName))
+
+			cr.mustSendResponseJSON(ctx, w,
 				http.StatusBadRequest,
 				map[string]any{"error": http.StatusText(http.StatusBadRequest)},
 			)
@@ -93,9 +115,12 @@ func (cr *CustomRouter) getCoinHistory() http.HandlerFunc {
 
 		parcedSinceTime, err := parseSinceTime(rawSinceTime)
 		if err != nil {
-			cr.log.Error("Can't parse since time", cr.log.Attr("error", err), cr.log.Attr("func", fnName), cr.log.Attr("since_time", rawSinceTime))
+			ctrace.FailSpan(parentSpan, err)
+			ctrace.FailSpan(stepSpan, err)
 
-			cr.mustSendResponseJSON(w,
+			cr.log.ErrorContext(ctx, "Can't parse since time", clog.Attr("error", err), clog.Attr("func", fnName), clog.Attr("since_time", rawSinceTime))
+
+			cr.mustSendResponseJSON(ctx, w,
 				http.StatusBadRequest,
 				map[string]any{"error": http.StatusText(http.StatusBadRequest)},
 			)
@@ -105,9 +130,12 @@ func (cr *CustomRouter) getCoinHistory() http.HandlerFunc {
 
 		coins, err := cr.coinClient.CoinHistory(ctx, string(parsedCoinName), parcedSinceTime)
 		if err != nil {
-			cr.log.Error("Can't get coin history", cr.log.Attr("error", err), cr.log.Attr("func", fnName))
+			ctrace.FailSpan(parentSpan, err)
+			ctrace.FailSpan(stepSpan, err)
 
-			cr.mustSendResponseJSON(w,
+			cr.log.ErrorContext(ctx, "Can't get coin history", clog.Attr("error", err), clog.Attr("func", fnName), clog.Attr("coin_name", rawCoinName))
+
+			cr.mustSendResponseJSON(ctx, w,
 				http.StatusInternalServerError,
 				map[string]any{"error": http.StatusText(http.StatusInternalServerError)},
 			)
@@ -115,9 +143,9 @@ func (cr *CustomRouter) getCoinHistory() http.HandlerFunc {
 			return
 		}
 
-		cr.log.Debug("Coin history sent", cr.log.Attr("func", fnName), cr.log.Attr("name", parsedCoinName), cr.log.Attr("count", len(coins)))
+		cr.log.DebugContext(ctx, "Coin history sent", clog.Attr("func", fnName), clog.Attr("name", parsedCoinName), clog.Attr("count", len(coins)))
 
-		cr.mustSendResponseJSON(w,
+		cr.mustSendResponseJSON(ctx, w,
 			http.StatusOK,
 			map[string]any{"coins_history": coins},
 		)

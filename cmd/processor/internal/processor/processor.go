@@ -7,8 +7,8 @@ import (
 	"github.com/cockroachdb/errors"
 
 	"github.com/top-coins/cmd/processor/internal/kafka"
-
-	"github.com/top-coins/pkg/logger"
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
 
@@ -30,7 +30,9 @@ type consumer interface {
 }
 
 type ProcessorService struct {
-	log    *logger.CustomLogger
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
+
 	stopCh chan struct{}
 
 	saver     saver
@@ -39,11 +41,12 @@ type ProcessorService struct {
 	consumer  consumer
 }
 
-func NewProcessorService(svr saver, gtr getter, pbl publisher, cnsm consumer, log *logger.CustomLogger) *ProcessorService {
+func NewProcessorService(svr saver, gtr getter, pbl publisher, cnsm consumer, log *clog.CustomLogger, t *ctrace.CustomTracer) *ProcessorService {
 	stopCh := make(chan struct{}, 1)
 
 	return &ProcessorService{
 		log:    log,
+		tracer: t,
 		stopCh: stopCh,
 
 		saver:     svr,
@@ -56,7 +59,7 @@ func NewProcessorService(svr saver, gtr getter, pbl publisher, cnsm consumer, lo
 func (p *ProcessorService) Run(ctx context.Context) error {
 	const fnName = "processor service: Run"
 
-	infoCh, err := p.consumer.StartConsume(ctx)
+	msgCh, err := p.consumer.StartConsume(ctx)
 	if err != nil {
 		return errors.Wrap(err, fnName)
 	}
@@ -65,14 +68,14 @@ func (p *ProcessorService) Run(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				p.log.Debug("Context canceled", p.log.Attr("func", fnName))
+				p.log.Debug("Context canceled", clog.Attr("func", fnName))
 				return
 			case <-p.stopCh:
-				p.log.Debug("Service stopped gracefully", p.log.Attr("func", fnName))
+				p.log.Debug("Service stopped gracefully", clog.Attr("func", fnName))
 				return
-			case msg := <-infoCh:
-				if err := p.processMessage(ctx, msg); err != nil {
-					p.log.Error("Can't process message", p.log.Attr("error", err), p.log.Attr("func", fnName))
+			case msg := <-msgCh:
+				if err := p.processMessage(msg.Context(), msg); err != nil {
+					p.log.Error("Can't process message", clog.Attr("error", err), clog.Attr("func", fnName))
 				}
 			}
 		}
@@ -86,35 +89,41 @@ func (p *ProcessorService) Stop() {
 }
 
 func (p *ProcessorService) processMessage(ctx context.Context, msg *kafka.CoinMessage) error {
-	const fnName = "proceess message"
+	const fnName = "process message"
+
+	ctx, stepSpan := p.tracer.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
 
 	info := msg.GetCoinInfo()
-	p.log.Debug("Coin message received", p.log.Attr("func", fnName), p.log.Attr("coins", len(info)))
+	p.log.DebugContext(ctx, "Coin message received", clog.Attr("func", fnName), clog.Attr("coins", len(info)))
 
 	defer func() {
 		if err := msg.Commit(ctx); err != nil {
-			p.log.Error("Can't commit message", p.log.Attr("error", err), p.log.Attr("func", fnName))
+			p.log.Error("Can't commit message", clog.Attr("error", err), clog.Attr("func", fnName))
 			return
 		}
 
-		p.log.Debug("Kafka message committed", p.log.Attr("func", fnName))
+		p.log.Debug("Kafka message committed", clog.Attr("func", fnName))
 	}()
 
 	if err := msg.GetError(); err != nil {
+		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
 	durHour := time.Now().Add(-time.Hour)
 	hourHistory, err := p.getter.GetCoinHistory(ctx, string(info[0].Name), durHour)
 	if err != nil {
+		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
 	if err := p.saver.SaveCoinInfo(ctx, info); err != nil {
+		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
-	p.log.Debug("Coin message processed", p.log.Attr("func", fnName), p.log.Attr("coins", len(info)))
+	p.log.DebugContext(ctx, "Coin message processed", clog.Attr("func", fnName), clog.Attr("coins", len(info)))
 
 	go p.notifyIfIncrease(ctx, info, hourHistory)
 
@@ -124,6 +133,9 @@ func (p *ProcessorService) processMessage(ctx context.Context, msg *kafka.CoinMe
 func (p *ProcessorService) notifyIfIncrease(ctx context.Context, currentCoinInfo, hourHistory []models.CoinInfo) {
 	const fnName = "notify if increase"
 
+	ctx, stepSpan := p.tracer.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
+
 	currCoinPrice := coinAvgPrice(currentCoinInfo)
 	historyPrice := coinAvgPrice(hourHistory)
 
@@ -131,18 +143,20 @@ func (p *ProcessorService) notifyIfIncrease(ctx context.Context, currentCoinInfo
 
 		coin, err := p.getter.GetCoinLastInfo(ctx, string(currentCoinInfo[0].Name))
 		if err != nil {
-			p.log.Error("Can't get coin last info", p.log.Attr("error", err), p.log.Attr("func", fnName))
+			ctrace.FailSpan(stepSpan, err)
+			p.log.ErrorContext(ctx, "Can't get coin last info", clog.Attr("error", err), clog.Attr("func", fnName))
 
 			return
 		}
 
 		if err := p.publisher.Publish(ctx, coin); err != nil {
-			p.log.Error("Can't publish coin info", p.log.Attr("error", err), p.log.Attr("func", fnName))
+			ctrace.FailSpan(stepSpan, err)
+			p.log.ErrorContext(ctx, "Can't publish coin info", clog.Attr("error", err), clog.Attr("func", fnName))
 
 			return
 		}
 
-		p.log.Debug("Price increase alert published", p.log.Attr("func", fnName), p.log.Attr("coin", coin.Name))
+		p.log.DebugContext(ctx, "Price increase alert published", clog.Attr("func", fnName), clog.Attr("coin", coin.Name))
 	}
 }
 
