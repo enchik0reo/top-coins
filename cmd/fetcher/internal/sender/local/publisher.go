@@ -5,23 +5,37 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/top-coins/pkg/logger"
+	"github.com/cockroachdb/errors"
+
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
 
 type StdoutProducer struct {
-	log *logger.CustomLogger
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
-func NewStdoutProducer(log *logger.CustomLogger) *StdoutProducer {
-	return &StdoutProducer{log: log}
+func NewStdoutProducer(log *clog.CustomLogger, t *ctrace.CustomTracer) *StdoutProducer {
+	return &StdoutProducer{
+		log:    log,
+		tracer: t,
+	}
 }
 
 func (p *StdoutProducer) Publish(ctx context.Context, coinsInfo []models.CoinInfo) error {
 	const fnName = "stdout producer: publish"
 
-	fmt.Fprintf(os.Stdout, "Coins:\n%+v\n", coinsInfo)
-	p.log.Debug("Coin info published to stdout", p.log.Attr("func", fnName), p.log.Attr("count", len(coinsInfo)))
+	ctx, stepSpan := p.tracer.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
+
+	if _, err := fmt.Fprintf(os.Stdout, "Coins:\n%+v\n", coinsInfo); err != nil {
+		ctrace.FailSpan(stepSpan, err)
+		return errors.Wrap(err, fnName)
+	}
+
+	p.log.DebugContext(ctx, "Coin info published to stdout", clog.Attr("func", fnName), clog.Attr("count", len(coinsInfo)))
 
 	return nil
 }

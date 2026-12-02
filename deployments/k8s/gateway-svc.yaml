@@ -5,6 +5,7 @@ metadata:
 data:
   ENVIRONMENT: "debug"
   CTX_TIMEOUT: "20s"
+  OTEL_COLLECTOR_ADDRESS: otel-collector.observability.svc.cluster.local:4317
   API_SERVER_ADDRESS: "0.0.0.0:8080"
   API_SERVER_TIMEOUT: "5s"
   API_SERVER_IDLE_TIMEOUT: "90s"

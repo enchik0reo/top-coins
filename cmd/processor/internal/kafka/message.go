@@ -8,9 +8,18 @@ import (
 )
 
 type CoinMessage struct {
+	ctx        context.Context
 	info       []models.CoinInfo
 	commitFunc func(ctx context.Context) error
 	err        error
+}
+
+func (m *CoinMessage) Context() context.Context {
+	if m == nil || m.ctx == nil {
+		return context.Background()
+	}
+
+	return m.ctx
 }
 
 func (m *CoinMessage) GetCoinInfo() []models.CoinInfo {

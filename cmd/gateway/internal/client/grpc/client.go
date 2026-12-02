@@ -6,27 +6,35 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	protov1 "github.com/top-coins/pkg/api/proto/v1"
-	"github.com/top-coins/pkg/logger"
-	"github.com/top-coins/pkg/models"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	protov1 "github.com/top-coins/pkg/api/proto/v1"
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
+	"github.com/top-coins/pkg/models"
 )
 
 var ErrEmptyResponce = fmt.Errorf("responce is empty")
 
 type Client struct {
-	conn *grpc.ClientConn
-	log  *logger.CustomLogger
+	conn  *grpc.ClientConn
+	log   *clog.CustomLogger
+	trace *ctrace.CustomTracer
 
 	grpcClient protov1.CoinInfoServiceClient
 }
 
-func NewClient(addr string, log *logger.CustomLogger) (*Client, error) {
+func NewClient(addr string, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*Client, error) {
 	const fnName = "new client"
 
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(
+		addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
 	if err != nil {
 		return nil, errors.Wrap(err, fnName)
 	}
@@ -34,6 +42,7 @@ func NewClient(addr string, log *logger.CustomLogger) (*Client, error) {
 	return &Client{
 		conn:       conn,
 		log:        log,
+		trace:      tr,
 		grpcClient: protov1.NewCoinInfoServiceClient(conn),
 	}, nil
 }
@@ -52,21 +61,27 @@ func (c *Client) Close() error {
 func (c *Client) CoinLastInfo(ctx context.Context, name string) (models.CoinInfo, error) {
 	const fnName = "client: get last coin"
 
+	ctx, stepSpan := c.trace.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
+
 	req := &protov1.GetCoinLastInfoRequest{
 		Name: name,
 	}
 
 	resp, err := c.grpcClient.GetCoinLastInfo(ctx, req)
 	if err != nil {
+		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
 	pbCoin := resp.GetCoin()
 	if pbCoin == nil {
-		return models.CoinInfo{}, errors.Wrap(ErrEmptyResponce, fnName)
+		err = errors.Wrap(ErrEmptyResponce, fnName)
+		ctrace.FailSpan(stepSpan, err)
+		return models.CoinInfo{}, err
 	}
 
-	c.log.Debug("Last coin info received", c.log.Attr("func", fnName), c.log.Attr("name", name))
+	c.log.DebugContext(ctx, "Last coin info received", clog.Attr("func", fnName), clog.Attr("name", name))
 
 	return models.CoinInfo{
 		ID:          pbCoin.GetId(),
@@ -81,6 +96,9 @@ func (c *Client) CoinLastInfo(ctx context.Context, name string) (models.CoinInfo
 func (c *Client) CoinHistory(ctx context.Context, name string, since time.Time) ([]models.CoinInfo, error) {
 	const fnName = "client: coin history"
 
+	ctx, stepSpan := c.trace.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
+
 	req := &protov1.GetCoinHistoryRequest{
 		Name:      name,
 		SinceTime: timestamppb.New(since),
@@ -88,12 +106,15 @@ func (c *Client) CoinHistory(ctx context.Context, name string, since time.Time) 
 
 	resp, err := c.grpcClient.GetCoinHistory(ctx, req)
 	if err != nil {
-		return nil, err
+		ctrace.FailSpan(stepSpan, err)
+		return nil, errors.Wrap(err, fnName)
 	}
 
 	pbCoinHistory := resp.GetHistory()
 	if pbCoinHistory == nil {
-		return nil, errors.Wrap(ErrEmptyResponce, fnName)
+		err = errors.Wrap(ErrEmptyResponce, fnName)
+		ctrace.FailSpan(stepSpan, err)
+		return nil, err
 	}
 
 	res := make([]models.CoinInfo, 0, len(pbCoinHistory))
@@ -110,7 +131,7 @@ func (c *Client) CoinHistory(ctx context.Context, name string, since time.Time) 
 		})
 	}
 
-	c.log.Debug("Coin history received", c.log.Attr("func", fnName), c.log.Attr("name", name), c.log.Attr("count", len(res)))
+	c.log.DebugContext(ctx, "Coin history received", clog.Attr("func", fnName), clog.Attr("name", name), clog.Attr("count", len(res)))
 
 	return res, nil
 }

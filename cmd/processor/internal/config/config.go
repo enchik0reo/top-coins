@@ -46,11 +46,17 @@ type Postgres struct {
 	SSLMode  string `env:"DB_SSLMODE"`
 }
 
+type OtelCollector struct {
+	Address string `env:"OTEL_COLLECTOR_ADDRESS" env-required:"true"`
+}
+
 type ProcessorConfig struct {
-	Server   Server
-	Kafka    Kafka
-	Postgres Postgres
-	Redis    Redis
+	ServiceName   models.ServiceName
+	Server        Server
+	Kafka         Kafka
+	Postgres      Postgres
+	Redis         Redis
+	OtelCollector OtelCollector
 
 	Sender     SenderType         `env:"PROCESSOR_SENDER" env-default:"local"`
 	Env        models.Environment `env:"ENVIRONMENT" env-default:"local"`
@@ -65,6 +71,8 @@ func NewConfigFromEnv() (*ProcessorConfig, error) {
 	if err := cleanenv.ReadEnv(&cfg); err != nil {
 		return nil, errors.Wrap(err, fnName)
 	}
+
+	cfg.ServiceName = models.Processor
 
 	return &cfg, nil
 }
