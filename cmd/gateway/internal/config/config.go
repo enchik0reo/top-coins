@@ -21,9 +21,15 @@ type GRPCClient struct {
 	Address string `env:"GRPC_ADDRESS" env-default:"localhost:50051"`
 }
 
+type OtelCollector struct {
+	Address string `env:"OTEL_COLLECTOR_ADDRESS" env-required:"true"`
+}
+
 type GatewayConfig struct {
-	ApiServer  ApiServer
-	GRPCClient GRPCClient
+	ServiceName   models.ServiceName
+	ApiServer     ApiServer
+	GRPCClient    GRPCClient
+	OtelCollector OtelCollector
 
 	Env        models.Environment `env:"ENVIRONMENT" env-default:"local"`
 	CtxTimeout time.Duration      `env:"CTX_TIMEOUT" env-default:"10s"`
@@ -37,6 +43,8 @@ func NewConfigFromEnv() (GatewayConfig, error) {
 	if err := cleanenv.ReadEnv(&cfg); err != nil {
 		return cfg, errors.Wrap(err, fnName)
 	}
+
+	cfg.ServiceName = models.Gateway
 
 	return cfg, nil
 }

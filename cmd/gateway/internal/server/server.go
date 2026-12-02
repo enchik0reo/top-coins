@@ -6,15 +6,16 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/top-coins/cmd/gateway/internal/config"
-	"github.com/top-coins/pkg/logger"
+	"github.com/top-coins/pkg/clog"
 )
 
 type Server struct {
-	log     *logger.CustomLogger
+	log *clog.CustomLogger
+
 	httpSrv *http.Server
 }
 
-func New(handler http.Handler, cfg *config.ApiServer, l *logger.CustomLogger) *Server {
+func New(handler http.Handler, cfg *config.ApiServer, l *clog.CustomLogger) *Server {
 	srv := &http.Server{
 		Addr:         cfg.Address,
 		Handler:      handler,
@@ -32,7 +33,7 @@ func New(handler http.Handler, cfg *config.ApiServer, l *logger.CustomLogger) *S
 func (s *Server) Start() error {
 	const fnName = "server: start"
 
-	s.log.Debug("HTTP server is listening", s.log.Attr("func", fnName), s.log.Attr("addr", s.httpSrv.Addr))
+	s.log.Debug("HTTP server is listening", clog.Attr("func", fnName), clog.Attr("addr", s.httpSrv.Addr))
 
 	err := s.httpSrv.ListenAndServe()
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

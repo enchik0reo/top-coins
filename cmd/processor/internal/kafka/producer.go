@@ -9,19 +9,22 @@ import (
 	"github.com/segmentio/kafka-go"
 
 	"github.com/top-coins/cmd/processor/internal/config"
-	"github.com/top-coins/pkg/logger"
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
 
 var ErrEmptyBrokers = errors.New("empty brokers list")
 
 type KafkaProducer struct {
-	cfg    *config.Kafka
-	log    *logger.CustomLogger
 	writer *kafka.Writer
+
+	cfg    *config.Kafka
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
-func newKafkaProducer(cfg *config.Kafka, log *logger.CustomLogger) (*KafkaProducer, error) {
+func newKafkaProducer(cfg *config.Kafka, log *clog.CustomLogger, trace *ctrace.CustomTracer) (*KafkaProducer, error) {
 	const fnName = "new kafka producer"
 
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeot)
@@ -52,11 +55,15 @@ func newKafkaProducer(cfg *config.Kafka, log *logger.CustomLogger) (*KafkaProduc
 		writer: w,
 		cfg:    cfg,
 		log:    log,
+		tracer: trace,
 	}, nil
 }
 
 func (p *KafkaProducer) Publish(ctx context.Context, coinInfo models.CoinInfo) error {
 	const fnName = "kafka producer: publish"
+
+	ctx, stepSpan := p.tracer.StartNewSpan(ctx, fnName)
+	defer stepSpan.End()
 
 	ctx, cancel := context.WithTimeout(ctx, p.cfg.Timeot)
 	defer cancel()
@@ -65,6 +72,7 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinInfo models.CoinInfo) e
 
 	valueBytes, err := json.Marshal(coinInfo)
 	if err != nil {
+		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
@@ -79,10 +87,16 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinInfo models.CoinInfo) e
 	}
 
 	if err := p.writer.WriteMessages(ctx, message); err != nil {
+		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
-	p.log.Debug("Alert published to kafka", p.log.Attr("func", fnName), p.log.Attr("coin", coinInfo.Name), p.log.Attr("topic", p.cfg.CoinAlertTopic))
+	p.log.DebugContext(ctx,
+		"Alert published to kafka",
+		clog.Attr("func", fnName),
+		clog.Attr("coin", coinInfo.Name),
+		clog.Attr("topic", p.cfg.CoinAlertTopic),
+	)
 
 	return nil
 }

@@ -8,7 +8,8 @@ import (
 	"github.com/top-coins/cmd/fetcher/internal/config"
 	"github.com/top-coins/cmd/fetcher/internal/sender/kafka"
 	"github.com/top-coins/cmd/fetcher/internal/sender/local"
-	"github.com/top-coins/pkg/logger"
+	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
 
@@ -17,38 +18,32 @@ type CoinInfoSender interface {
 	Close() error
 }
 
-type Sender struct {
-	CoinInfoSender
-
-	senderType config.SenderType
-}
-
-func NewInfoSender(conf *config.FetcherConfig, log *logger.CustomLogger) (CoinInfoSender, error) {
+func NewInfoSender(conf *config.FetcherConfig, log *clog.CustomLogger, tr *ctrace.CustomTracer) (CoinInfoSender, error) {
 	const fnName = "new info sender"
 
 	var cis CoinInfoSender
 
 	switch conf.Sender {
 	case config.ApacheKafka:
-		sender, err := newKafkaSender(&conf.Kafka, log)
+		sender, err := newKafkaSender(&conf.Kafka, log, tr)
 		if err != nil {
 			return nil, errors.Wrap(err, fnName)
 		}
 
 		cis = sender
 	default:
-		cis = newLocalSender(log)
+		cis = newLocalSender(log, tr)
 	}
 
-	log.Debug("Info sender created", log.Attr("func", fnName), log.Attr("sender", conf.Sender))
+	log.Debug("Info sender created", clog.Attr("func", fnName), clog.Attr("sender", conf.Sender))
 
 	return cis, nil
 }
 
-func newKafkaSender(cfg *config.KafkaProducer, log *logger.CustomLogger) (*kafka.KafkaProducer, error) {
+func newKafkaSender(cfg *config.KafkaProducer, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*kafka.KafkaProducer, error) {
 	const fnName = "new kafka sender"
 
-	producer, err := kafka.NewKafkaProducer(cfg, log)
+	producer, err := kafka.NewKafkaProducer(cfg, log, tr)
 	if err != nil {
 		return nil, errors.Wrap(err, fnName)
 	}
@@ -56,6 +51,6 @@ func newKafkaSender(cfg *config.KafkaProducer, log *logger.CustomLogger) (*kafka
 	return producer, nil
 }
 
-func newLocalSender(log *logger.CustomLogger) *local.StdoutProducer {
-	return local.NewStdoutProducer(log)
+func newLocalSender(log *clog.CustomLogger, tr *ctrace.CustomTracer) *local.StdoutProducer {
+	return local.NewStdoutProducer(log, tr)
 }
