@@ -7,6 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/top-coins/cmd/processor/internal/config"
 	"github.com/top-coins/pkg/clog"
@@ -18,13 +19,19 @@ var ErrEmptyBrokers = errors.New("empty brokers list")
 
 type KafkaProducer struct {
 	writer *kafka.Writer
+	prop   propagation.TextMapPropagator
 
 	cfg    *config.Kafka
 	log    *clog.CustomLogger
 	tracer *ctrace.CustomTracer
 }
 
-func newKafkaProducer(cfg *config.Kafka, log *clog.CustomLogger, trace *ctrace.CustomTracer) (*KafkaProducer, error) {
+func newKafkaProducer(
+	cfg *config.Kafka,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	trace *ctrace.CustomTracer,
+) (*KafkaProducer, error) {
 	const fnName = "new kafka producer"
 
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeot)
@@ -53,6 +60,8 @@ func newKafkaProducer(cfg *config.Kafka, log *clog.CustomLogger, trace *ctrace.C
 
 	return &KafkaProducer{
 		writer: w,
+		prop:   prop,
+
 		cfg:    cfg,
 		log:    log,
 		tracer: trace,
@@ -76,14 +85,17 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinInfo models.CoinInfo) e
 		return errors.Wrap(err, fnName)
 	}
 
-	message := kafka.Message{
-		Key:   keyBytes,
-		Value: valueBytes,
-		Headers: []kafka.Header{
+	headers := models.InjectTraceContextInKafkaHeaders(ctx, p.prop,
+		[]kafka.Header{
 			{Key: "source", Value: []byte(p.cfg.SourceName)},
 			{Key: "content-type", Value: []byte("application/json")},
-		},
-		Time: time.Now(),
+		})
+
+	message := kafka.Message{
+		Key:     keyBytes,
+		Value:   valueBytes,
+		Headers: headers,
+		Time:    time.Now(),
 	}
 
 	if err := p.writer.WriteMessages(ctx, message); err != nil {

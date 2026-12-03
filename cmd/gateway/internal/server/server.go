@@ -10,9 +10,9 @@ import (
 )
 
 type Server struct {
-	log *clog.CustomLogger
-
 	httpSrv *http.Server
+
+	log *clog.CustomLogger
 }
 
 func New(handler http.Handler, cfg *config.ApiServer, l *clog.CustomLogger) *Server {
@@ -25,8 +25,9 @@ func New(handler http.Handler, cfg *config.ApiServer, l *clog.CustomLogger) *Ser
 	}
 
 	return &Server{
-		log:     l,
 		httpSrv: srv,
+
+		log: l,
 	}
 }
 

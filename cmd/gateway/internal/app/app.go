@@ -60,7 +60,7 @@ func New() *App {
 	}
 	app.log.Info("Config loaded", clog.Attr("func", fnName), clog.Attr("config", cfgStr))
 
-	client, err := grpcclient.NewClient(cfg.GRPCClient.Address, app.log, app.tracer)
+	client, err := grpcclient.NewClient(cfg.GRPCClient.Address, app.telemetryProviders.Propagator, app.log, app.tracer)
 	if err != nil {
 		app.log.Error("Can't create new client", clog.Attr("error", err))
 		os.Exit(1)

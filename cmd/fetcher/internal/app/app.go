@@ -73,10 +73,9 @@ func New() *App {
 	app.log.Info("Config loaded", clog.Attr("func", fnName), clog.Attr("config", cfgStr))
 
 	fetchers := client.NewCoinsClient(app.cfg.Client.Timeout, app.log, app.tracer).BringFetchers()
-
 	app.infoCollector = service.NewCoinInfoCollector(app.cfg.FetchTicker, fetchers, app.log, app.tracer)
 
-	infoSender, err := sender.NewInfoSender(app.cfg, app.log, app.tracer)
+	infoSender, err := sender.NewInfoSender(app.cfg, app.telemetryProviders.Propagator, app.log, app.tracer)
 	if err != nil {
 		app.log.Error("Can't create info sender", clog.Attr("error", err), clog.Attr("func", fnName))
 		os.Exit(1)

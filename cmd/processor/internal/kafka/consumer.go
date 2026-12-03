@@ -6,6 +6,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/propagation"
+
 	"github.com/top-coins/cmd/processor/internal/config"
 	"github.com/top-coins/pkg/clog"
 	"github.com/top-coins/pkg/ctrace"
@@ -16,13 +18,19 @@ var ErrEmptyInfo = errors.New("empty information field")
 
 type KafkaConsumer struct {
 	reader *kafka.Reader
+	prop   propagation.TextMapPropagator
 
 	cfg    *config.Kafka
 	log    *clog.CustomLogger
 	tracer *ctrace.CustomTracer
 }
 
-func newKafkaConsumer(cfg *config.Kafka, log *clog.CustomLogger, t *ctrace.CustomTracer) *KafkaConsumer {
+func newKafkaConsumer(
+	cfg *config.Kafka,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	t *ctrace.CustomTracer,
+) *KafkaConsumer {
 	r := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:        cfg.Brokers,
 		Topic:          cfg.CoinInfoTopic,
@@ -36,6 +44,7 @@ func newKafkaConsumer(cfg *config.Kafka, log *clog.CustomLogger, t *ctrace.Custo
 
 	return &KafkaConsumer{
 		reader: r,
+		prop:   prop,
 		cfg:    cfg,
 		log:    log,
 		tracer: t,
@@ -104,7 +113,7 @@ func (c *KafkaConsumer) processMessage(ctx context.Context, outChan chan *CoinMe
 func (c *KafkaConsumer) mustReadMessage(baseCtx context.Context, msg kafka.Message) *CoinMessage {
 	const fnName = "must read message "
 
-	parentCtx := models.ExtractTraceContextFromKafkaHeaders(baseCtx, msg.Headers)
+	parentCtx := models.ExtractTraceContextFromKafkaHeaders(baseCtx, c.prop, msg.Headers)
 	ctx, stepSpan := c.tracer.StartNewSpan(parentCtx, fnName)
 	defer stepSpan.End()
 

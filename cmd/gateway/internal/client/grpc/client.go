@@ -7,6 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -20,20 +21,25 @@ import (
 var ErrEmptyResponce = fmt.Errorf("responce is empty")
 
 type Client struct {
-	conn  *grpc.ClientConn
+	conn       *grpc.ClientConn
+	grpcClient protov1.CoinInfoServiceClient
+
 	log   *clog.CustomLogger
 	trace *ctrace.CustomTracer
-
-	grpcClient protov1.CoinInfoServiceClient
 }
 
-func NewClient(addr string, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*Client, error) {
+func NewClient(
+	addr string,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	tr *ctrace.CustomTracer,
+) (*Client, error) {
 	const fnName = "new client"
 
 	conn, err := grpc.NewClient(
 		addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler(otelgrpc.WithPropagators(prop))),
 	)
 	if err != nil {
 		return nil, errors.Wrap(err, fnName)
@@ -41,9 +47,10 @@ func NewClient(addr string, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*C
 
 	return &Client{
 		conn:       conn,
-		log:        log,
-		trace:      tr,
 		grpcClient: protov1.NewCoinInfoServiceClient(conn),
+
+		log:   log,
+		trace: tr,
 	}, nil
 }
 

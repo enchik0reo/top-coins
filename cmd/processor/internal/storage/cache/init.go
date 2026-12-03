@@ -13,10 +13,10 @@ import (
 )
 
 type RedisCache struct {
+	client *redis.Client
+
 	log    *clog.CustomLogger
 	tracer *ctrace.CustomTracer
-
-	client *redis.Client
 }
 
 func NewCache(cfg config.Redis, log *clog.CustomLogger, t *ctrace.CustomTracer) *RedisCache {
@@ -34,9 +34,10 @@ func NewCache(cfg config.Redis, log *clog.CustomLogger, t *ctrace.CustomTracer) 
 	})
 
 	return &RedisCache{
+		client: rdb,
+
 		log:    log,
 		tracer: t,
-		client: rdb,
 	}
 }
 

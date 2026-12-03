@@ -7,6 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/top-coins/cmd/fetcher/internal/config"
 	"github.com/top-coins/pkg/clog"
@@ -17,14 +18,20 @@ import (
 var ErrEmptyBrokers = errors.New("empty brokers list")
 
 type KafkaProducer struct {
-	cfg    *config.KafkaProducer
 	writer *kafka.Writer
+	prop   propagation.TextMapPropagator
 
+	cfg    *config.KafkaProducer
 	log    *clog.CustomLogger
 	tracer *ctrace.CustomTracer
 }
 
-func NewKafkaProducer(cfg *config.KafkaProducer, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*KafkaProducer, error) {
+func NewKafkaProducer(
+	cfg *config.KafkaProducer,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	tr *ctrace.CustomTracer,
+) (*KafkaProducer, error) {
 	const fnName = "new kafka producer"
 
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeot)
@@ -52,9 +59,10 @@ func NewKafkaProducer(cfg *config.KafkaProducer, log *clog.CustomLogger, tr *ctr
 	}
 
 	return &KafkaProducer{
-		cfg:    cfg,
 		writer: w,
+		prop:   prop,
 
+		cfg:    cfg,
 		log:    log,
 		tracer: tr,
 	}, nil
@@ -78,10 +86,11 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinsInfo []models.CoinInfo
 		return errors.Wrap(err, fnName)
 	}
 
-	headers := models.InjectTraceContextInKafkaHeaders(ctx, []kafka.Header{
-		{Key: "source", Value: []byte(p.cfg.SourceName)},
-		{Key: "content-type", Value: []byte("application/json")},
-	})
+	headers := models.InjectTraceContextInKafkaHeaders(ctx, p.prop,
+		[]kafka.Header{
+			{Key: "source", Value: []byte(p.cfg.SourceName)},
+			{Key: "content-type", Value: []byte("application/json")},
+		})
 
 	message := kafka.Message{
 		Key:     keyBytes,
@@ -96,7 +105,12 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinsInfo []models.CoinInfo
 		return errors.Wrap(err, fnName)
 	}
 
-	p.log.DebugContext(ctx, "Coin info published to kafka", clog.Attr("func", fnName), clog.Attr("count", len(coinsInfo)), clog.Attr("topic", p.cfg.KafkaInfoTopic))
+	p.log.DebugContext(ctx,
+		"Coin info published to kafka",
+		clog.Attr("func", fnName),
+		clog.Attr("count", len(coinsInfo)),
+		clog.Attr("topic", p.cfg.KafkaInfoTopic),
+	)
 
 	return nil
 }

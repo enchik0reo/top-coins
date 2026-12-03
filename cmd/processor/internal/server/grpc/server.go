@@ -7,6 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 
 	"github.com/top-coins/cmd/processor/internal/config"
@@ -26,15 +27,21 @@ type storage interface {
 type GRPCServer struct {
 	protov1.UnimplementedCoinInfoServiceServer
 
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
-
 	storage  storage
 	server   *grpc.Server
 	listener net.Listener
+
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
-func NewServer(cfg *config.ProcessorConfig, stor storage, log *clog.CustomLogger, t *ctrace.CustomTracer) (*GRPCServer, error) {
+func NewServer(
+	cfg *config.ProcessorConfig,
+	stor storage,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	t *ctrace.CustomTracer,
+) (*GRPCServer, error) {
 	const fnName = "new server"
 
 	lis, err := net.Listen("tcp", cfg.Server.Address)
@@ -43,16 +50,16 @@ func NewServer(cfg *config.ProcessorConfig, stor storage, log *clog.CustomLogger
 	}
 
 	srv := grpc.NewServer(
-		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+		grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithPropagators(prop))),
 	)
 
 	coinSrv := &GRPCServer{
-		log:    log,
-		tracer: t,
-
 		storage:  stor,
 		server:   srv,
 		listener: lis,
+
+		log:    log,
+		tracer: t,
 	}
 
 	protov1.RegisterCoinInfoServiceServer(srv, coinSrv)

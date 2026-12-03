@@ -23,20 +23,20 @@ type cache interface {
 }
 
 type StorageService struct {
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
-
 	database database
 	cache    cache
+
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
 func NewStorageService(database database, cache cache, log *clog.CustomLogger, t *ctrace.CustomTracer) *StorageService {
 	return &StorageService{
-		log:    log,
-		tracer: t,
-
 		database: database,
 		cache:    cache,
+
+		log:    log,
+		tracer: t,
 	}
 }
 
@@ -65,6 +65,8 @@ func (s *StorageService) GetCoinLastInfo(ctx context.Context, coinName string) (
 	}
 
 	s.log.DebugContext(ctx, "Coin last info loaded from database", clog.Attr("func", fnName), clog.Attr("name", coinName))
+
+	// go func() {}()  --- Асинхронно записать в кэш
 
 	return coin, nil
 }

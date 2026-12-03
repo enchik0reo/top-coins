@@ -17,8 +17,9 @@ import (
 type CoinInfoCollector struct {
 	tickTimeout time.Duration
 	fetchers    []contract.CoinInfoFetcher
-	log         *clog.CustomLogger
-	tracer      *ctrace.CustomTracer
+
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
 func NewCoinInfoCollector(
@@ -30,8 +31,9 @@ func NewCoinInfoCollector(
 	return &CoinInfoCollector{
 		tickTimeout: ticker,
 		fetchers:    fetchers,
-		log:         log,
-		tracer:      tr,
+
+		log:    log,
+		tracer: tr,
 	}
 }
 

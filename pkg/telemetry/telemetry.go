@@ -6,6 +6,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/propagation"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -19,6 +20,7 @@ import (
 type Providers struct {
 	TraceProvider *sdktrace.TracerProvider
 	LogProvider   *sdklog.LoggerProvider
+	Propagator    propagation.TextMapPropagator
 
 	collectorConn *grpc.ClientConn
 }
@@ -69,9 +71,15 @@ func InitProviders(ctx context.Context, svcName models.ServiceName, address stri
 		return nil, errors.Wrap(err, fnName)
 	}
 
+	prop := propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	)
+
 	return &Providers{
 		TraceProvider: tracerProvider,
 		LogProvider:   loggerProvider,
+		Propagator:    prop,
 		collectorConn: conn,
 	}, nil
 }

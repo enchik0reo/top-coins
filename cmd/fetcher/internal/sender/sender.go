@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cockroachdb/errors"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/top-coins/cmd/fetcher/internal/config"
 	"github.com/top-coins/cmd/fetcher/internal/sender/kafka"
@@ -18,14 +19,19 @@ type CoinInfoSender interface {
 	Close() error
 }
 
-func NewInfoSender(conf *config.FetcherConfig, log *clog.CustomLogger, tr *ctrace.CustomTracer) (CoinInfoSender, error) {
+func NewInfoSender(
+	conf *config.FetcherConfig,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	tr *ctrace.CustomTracer,
+) (CoinInfoSender, error) {
 	const fnName = "new info sender"
 
 	var cis CoinInfoSender
 
 	switch conf.Sender {
 	case config.ApacheKafka:
-		sender, err := newKafkaSender(&conf.Kafka, log, tr)
+		sender, err := newKafkaSender(&conf.Kafka, prop, log, tr)
 		if err != nil {
 			return nil, errors.Wrap(err, fnName)
 		}
@@ -40,10 +46,15 @@ func NewInfoSender(conf *config.FetcherConfig, log *clog.CustomLogger, tr *ctrac
 	return cis, nil
 }
 
-func newKafkaSender(cfg *config.KafkaProducer, log *clog.CustomLogger, tr *ctrace.CustomTracer) (*kafka.KafkaProducer, error) {
+func newKafkaSender(
+	cfg *config.KafkaProducer,
+	prop propagation.TextMapPropagator,
+	log *clog.CustomLogger,
+	tr *ctrace.CustomTracer,
+) (*kafka.KafkaProducer, error) {
 	const fnName = "new kafka sender"
 
-	producer, err := kafka.NewKafkaProducer(cfg, log, tr)
+	producer, err := kafka.NewKafkaProducer(cfg, prop, log, tr)
 	if err != nil {
 		return nil, errors.Wrap(err, fnName)
 	}

@@ -15,11 +15,11 @@ import (
 )
 
 type PSQLDatabase struct {
+	client *sql.DB
+
 	cfg    *config.Postgres
 	log    *clog.CustomLogger
 	tracer *ctrace.CustomTracer
-
-	client *sql.DB
 }
 
 func NewDatabase(cfg *config.Postgres, log *clog.CustomLogger, t *ctrace.CustomTracer) *PSQLDatabase {

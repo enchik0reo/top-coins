@@ -16,10 +16,11 @@ var (
 )
 
 type CoinsClient struct {
-	timeout    time.Duration
 	httpClient http.Client
-	log        *clog.CustomLogger
-	tracer     *ctrace.CustomTracer
+	timeout    time.Duration
+
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
 func NewCoinsClient(tm time.Duration, log *clog.CustomLogger, tr *ctrace.CustomTracer) *CoinsClient {

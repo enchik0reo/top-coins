@@ -70,16 +70,22 @@ func New() *App {
 	app.db = db.NewDatabase(&cfg.Postgres, app.log, app.tracer)
 	app.cache = cache.NewCache(cfg.Redis, app.log, app.tracer)
 	app.storageSvc = storage.NewStorageService(app.db, app.cache, app.log, app.tracer)
-	kService, err := kafka.NewKafkaService(&cfg.Kafka, app.log, app.tracer)
+	kService, err := kafka.NewKafkaService(&cfg.Kafka, app.telemetryProviders.Propagator, app.log, app.tracer)
 	if err != nil {
 		app.log.Error("Can't create new kafka service", clog.Attr("error", err), clog.Attr("func", fnName))
 		os.Exit(1)
 	}
 
 	app.kafkaSvc = kService
-	app.processor = processor.NewProcessorService(app.db, app.db, app.kafkaSvc.Producer, app.kafkaSvc.Consumer, app.log, app.tracer)
+	app.processor = processor.NewProcessorService(
+		app.storageSvc,
+		app.storageSvc,
+		app.kafkaSvc.Producer,
+		app.kafkaSvc.Consumer,
+		app.log, app.tracer,
+	)
 
-	gRPCsrv, err := grpcsrv.NewServer(cfg, app.storageSvc, app.log, app.tracer)
+	gRPCsrv, err := grpcsrv.NewServer(cfg, app.storageSvc, app.telemetryProviders.Propagator, app.log, app.tracer)
 	if err != nil {
 		app.log.Error("Can't create new grpc server", clog.Attr("error", err), clog.Attr("func", fnName))
 		os.Exit(1)

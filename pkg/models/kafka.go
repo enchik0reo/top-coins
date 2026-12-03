@@ -39,13 +39,21 @@ func (hc *HeadersCarrier) Keys() []string {
 	return keys
 }
 
-func InjectTraceContextInKafkaHeaders(ctx context.Context, headers []kafka.Header) []kafka.Header {
+func InjectTraceContextInKafkaHeaders(
+	ctx context.Context,
+	prop propagation.TextMapPropagator,
+	headers []kafka.Header,
+) []kafka.Header {
 	carrier := HeadersCarrier(headers)
 	propagation.TraceContext{}.Inject(ctx, &carrier)
 	return []kafka.Header(carrier)
 }
 
-func ExtractTraceContextFromKafkaHeaders(baseCtx context.Context, headers []kafka.Header) context.Context {
+func ExtractTraceContextFromKafkaHeaders(
+	ctx context.Context,
+	prop propagation.TextMapPropagator,
+	headers []kafka.Header,
+) context.Context {
 	carrier := HeadersCarrier(headers)
-	return propagation.TraceContext{}.Extract(baseCtx, &carrier)
+	return propagation.TraceContext{}.Extract(ctx, &carrier)
 }

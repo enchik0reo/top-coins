@@ -13,12 +13,12 @@ import (
 )
 
 type saver interface {
-	SaveCoinInfo(ctx context.Context, coinsInfo []models.CoinInfo) error
+	SaveCoinInfo(ctx context.Context, coinName string, coinsInfo []models.CoinInfo) error
 }
 
 type getter interface {
-	GetCoinLastInfo(ctx context.Context, name string) (models.CoinInfo, error)
-	GetCoinHistory(ctx context.Context, name string, sinceTime time.Time) ([]models.CoinInfo, error)
+	GetCoinLastInfo(ctx context.Context, coinName string) (models.CoinInfo, error)
+	GetCoinHistory(ctx context.Context, coinName string, sinceTime time.Time) ([]models.CoinInfo, error)
 }
 
 type publisher interface {
@@ -30,29 +30,30 @@ type consumer interface {
 }
 
 type ProcessorService struct {
-	log    *clog.CustomLogger
-	tracer *ctrace.CustomTracer
-
-	stopCh chan struct{}
-
 	saver     saver
 	getter    getter
 	publisher publisher
 	consumer  consumer
+
+	stopCh chan struct{}
+
+	log    *clog.CustomLogger
+	tracer *ctrace.CustomTracer
 }
 
 func NewProcessorService(svr saver, gtr getter, pbl publisher, cnsm consumer, log *clog.CustomLogger, t *ctrace.CustomTracer) *ProcessorService {
 	stopCh := make(chan struct{}, 1)
 
 	return &ProcessorService{
-		log:    log,
-		tracer: t,
-		stopCh: stopCh,
-
 		saver:     svr,
 		getter:    gtr,
 		publisher: pbl,
 		consumer:  cnsm,
+
+		stopCh: stopCh,
+
+		log:    log,
+		tracer: t,
 	}
 }
 
@@ -118,7 +119,7 @@ func (p *ProcessorService) processMessage(ctx context.Context, msg *kafka.CoinMe
 		return errors.Wrap(err, fnName)
 	}
 
-	if err := p.saver.SaveCoinInfo(ctx, info); err != nil {
+	if err := p.saver.SaveCoinInfo(ctx, string(info[0].Name), info); err != nil {
 		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
