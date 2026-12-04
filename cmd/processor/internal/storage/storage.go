@@ -66,8 +66,6 @@ func (s *StorageService) GetCoinLastInfo(ctx context.Context, coinName string) (
 
 	s.log.DebugContext(ctx, "Coin last info loaded from database", clog.Attr("func", fnName), clog.Attr("name", coinName))
 
-	// go func() {}()  --- Асинхронно записать в кэш
-
 	return coin, nil
 }
 

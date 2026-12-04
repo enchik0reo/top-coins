@@ -12,9 +12,10 @@ import (
 	"github.com/top-coins/pkg/clog"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
+	"github.com/top-coins/pkg/retry"
 )
 
-func (d *PSQLDatabase) GetCoinLastInfo(ctx context.Context, name string) (models.CoinInfo, error) {
+func (d *PSQLDatabase) GetCoinLastInfo(ctx context.Context, coinName string) (models.CoinInfo, error) {
 	const fnName = "psql database: get coin last info"
 
 	ctx, stepSpan := d.tracer.StartNewSpan(ctx, fnName)
@@ -27,31 +28,41 @@ func (d *PSQLDatabase) GetCoinLastInfo(ctx context.Context, name string) (models
 	ORDER BY request_time DESC 
 	LIMIT 1`
 
-	row := d.client.QueryRowContext(ctx, q, name)
-
-	if row.Err() != nil {
-		ctrace.FailSpan(stepSpan, row.Err())
-		return models.CoinInfo{}, errors.Wrap(row.Err(), fnName)
-	}
-
-	coinInfo := models.CoinInfo{}
-
-	err := row.Scan(&coinInfo.RequestID, &coinInfo.Name, &coinInfo.Price, &coinInfo.RequestTime)
-	if errors.Is(err, sql.ErrNoRows) {
-		ctrace.FailSpan(stepSpan, err)
-		return models.CoinInfo{}, errors.Wrap(models.ErrNotFound, fnName)
-	}
+	coinInfo, err := retry.DoWithReturn(ctx, func() (models.CoinInfo, error) {
+		return d.getCoinLastInfoOnce(ctx, q, coinName)
+	}, d.log, fnName, retry.GetDefaultOptions())
 	if err != nil {
 		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
-	d.log.DebugContext(ctx, "Coin last info loaded from database", clog.Attr("func", fnName), clog.Attr("name", name))
+	d.log.DebugContext(ctx,
+		"Coin last info loaded from database",
+		clog.Attr("func", fnName),
+		clog.Attr("name", coinName),
+	)
 
 	return coinInfo, nil
 }
 
-func (d *PSQLDatabase) GetCoinHistory(ctx context.Context, name string, sinceTime time.Time) ([]models.CoinInfo, error) {
+func (d *PSQLDatabase) getCoinLastInfoOnce(ctx context.Context, q string, coinName string) (models.CoinInfo, error) {
+	row := d.client.QueryRowContext(ctx, q, coinName)
+	if row.Err() != nil {
+		return models.CoinInfo{}, row.Err()
+	}
+
+	var info models.CoinInfo
+	if err := row.Scan(&info.RequestID, &info.Name, &info.Price, &info.RequestTime); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return models.CoinInfo{}, retry.UnrecoverableError(models.ErrNotFound)
+		}
+		return models.CoinInfo{}, err
+	}
+
+	return info, nil
+}
+
+func (d *PSQLDatabase) GetCoinHistory(ctx context.Context, coinName string, sinceTime time.Time) ([]models.CoinInfo, error) {
 	const fnName = "psql database: get coin history"
 
 	ctx, stepSpan := d.tracer.StartNewSpan(ctx, fnName)
@@ -63,32 +74,10 @@ func (d *PSQLDatabase) GetCoinHistory(ctx context.Context, name string, sinceTim
 	GROUP BY request_id, name, request_time 
 	ORDER BY request_time DESC`
 
-	rows, err := d.client.QueryContext(ctx, q, name, sinceTime)
+	history, err := retry.DoWithReturn(ctx, func() ([]models.CoinInfo, error) {
+		return d.fetchCoinHistoryOnce(ctx, q, coinName, sinceTime, fnName)
+	}, d.log, fnName, retry.GetDefaultOptions())
 	if err != nil {
-		ctrace.FailSpan(stepSpan, err)
-		return nil, errors.Wrap(err, fnName)
-	}
-
-	defer func() {
-		if err := rows.Close(); err != nil {
-			d.log.ErrorContext(ctx, "Can't close rows", clog.Attr("error", err), clog.Attr("func", fnName))
-		}
-	}()
-
-	history := make([]models.CoinInfo, 0)
-
-	for rows.Next() {
-		coinInfo := models.CoinInfo{}
-
-		if err := rows.Scan(&coinInfo.RequestID, &coinInfo.Name, &coinInfo.Price, &coinInfo.RequestTime); err != nil {
-			ctrace.FailSpan(stepSpan, err)
-			return nil, errors.Wrap(err, fnName)
-		}
-
-		history = append(history, coinInfo)
-	}
-
-	if err := rows.Err(); err != nil {
 		ctrace.FailSpan(stepSpan, err)
 		return nil, errors.Wrap(err, fnName)
 	}
@@ -96,9 +85,43 @@ func (d *PSQLDatabase) GetCoinHistory(ctx context.Context, name string, sinceTim
 	d.log.DebugContext(ctx,
 		"Coin history loaded from database",
 		clog.Attr("func", fnName),
-		clog.Attr("name", name),
+		clog.Attr("name", coinName),
 		clog.Attr("count", len(history)),
 	)
+
+	return history, nil
+}
+
+func (d *PSQLDatabase) fetchCoinHistoryOnce(
+	ctx context.Context,
+	q string,
+	coinName string,
+	sinceTime time.Time,
+	fnName string,
+) ([]models.CoinInfo, error) {
+	rows, err := d.client.QueryContext(ctx, q, coinName, sinceTime)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			d.log.ErrorContext(ctx, "Can't close rows", clog.Attr("error", closeErr), clog.Attr("func", fnName))
+		}
+	}()
+
+	history := make([]models.CoinInfo, 0)
+	for rows.Next() {
+		var coinInfo models.CoinInfo
+		if err := rows.Scan(&coinInfo.RequestID, &coinInfo.Name, &coinInfo.Price, &coinInfo.RequestTime); err != nil {
+			return nil, err
+		}
+
+		history = append(history, coinInfo)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
 	return history, nil
 }
@@ -137,13 +160,18 @@ func (d *PSQLDatabase) SaveCoinInfo(ctx context.Context, coinsInfo []models.Coin
 		args = append(args, coin.RequestID, coin.Name, coin.Price, coin.Currency, coin.Source, coin.RequestTime)
 	}
 
-	_, err := d.client.ExecContext(ctx, queryBuider.String(), args...)
-	if err != nil {
+	if _, err := retry.DoWithReturn(ctx, func() (sql.Result, error) {
+		return d.client.ExecContext(ctx, queryBuider.String(), args...)
+	}, d.log, fnName, retry.GetDefaultOptions()); err != nil {
 		ctrace.FailSpan(stepSpan, err)
 		return errors.Wrap(err, fnName)
 	}
 
-	d.log.DebugContext(ctx, "Coin info saved to database", clog.Attr("func", fnName), clog.Attr("count", len(coinsInfo)))
+	d.log.DebugContext(ctx,
+		"Coin info saved to database",
+		clog.Attr("func", fnName),
+		clog.Attr("count", len(coinsInfo)),
+	)
 
 	return nil
 }

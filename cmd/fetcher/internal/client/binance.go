@@ -11,6 +11,7 @@ import (
 	"github.com/top-coins/pkg/clog"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
+	"github.com/top-coins/pkg/retry"
 )
 
 const binanceURL = "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT" // {"symbol":"BTCUSDT","price":"79900.01000000"}
@@ -46,27 +47,14 @@ func (c *BinanceClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) 
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	body, err := c.doRequestWithRetry(ctx, req, retry.GetDefaultOptions())
 	if err != nil {
 		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
-	defer func() {
-		if err := resp.Body.Close(); err != nil {
-			c.log.ErrorContext(ctx, "Fail to close response body", clog.Attr("error", err), clog.Attr("func", fnName))
-		}
-	}()
-
-	if resp.StatusCode != http.StatusOK {
-		err = errors.Wrap(ErrorStatusCode, fnName)
-		ctrace.FailSpan(stepSpan, err)
-		return models.CoinInfo{}, err
-	}
-
 	info := binanceCoinInfo{}
-
-	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+	if err := json.Unmarshal(body, &info); err != nil {
 		ctrace.FailSpan(stepSpan, err)
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
@@ -77,7 +65,12 @@ func (c *BinanceClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) 
 		return models.CoinInfo{}, errors.Wrap(err, fnName)
 	}
 
-	c.log.DebugContext(ctx, "Coin info fetched", clog.Attr("func", fnName), clog.Attr("source", models.Binance), clog.Attr("price", coinInfo.Price))
+	c.log.DebugContext(ctx,
+		"Coin info fetched",
+		clog.Attr("func", fnName),
+		clog.Attr("source", models.Binance),
+		clog.Attr("price", coinInfo.Price),
+	)
 
 	return coinInfo, nil
 }

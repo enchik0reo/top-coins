@@ -55,7 +55,7 @@ func newKafkaProducer(
 		Topic:                  cfg.CoinAlertTopic,
 		Balancer:               &kafka.LeastBytes{},
 		AllowAutoTopicCreation: true,
-		MaxAttempts:            20,
+		MaxAttempts:            10,
 	}
 
 	return &KafkaProducer{
