@@ -25,16 +25,24 @@ type coinbaseCoinInfo struct {
 
 type CoinbaseClient struct {
 	*CoinsClient
-	url string
+
+	name clientName
+	url  string
 }
 
 func newCoinbaseClient(cl *CoinsClient) *CoinbaseClient {
 	bc := CoinbaseClient{
 		CoinsClient: cl,
-		url:         coinbaseURL,
+
+		name: coinbase,
+		url:  coinbaseURL,
 	}
 
 	return &bc
+}
+
+func (c *CoinbaseClient) ResourceName() string {
+	return string(c.name)
 }
 
 func (c *CoinbaseClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) {

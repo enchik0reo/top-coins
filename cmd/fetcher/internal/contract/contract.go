@@ -7,5 +7,6 @@ import (
 )
 
 type CoinInfoFetcher interface {
+	ResourceName() string
 	FetchInfo(ctx context.Context) (models.CoinInfo, error)
 }

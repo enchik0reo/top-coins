@@ -9,6 +9,7 @@ import (
 	"github.com/cockroachdb/errors"
 
 	"github.com/top-coins/cmd/fetcher/internal/contract"
+	"github.com/top-coins/cmd/fetcher/internal/metrics"
 	"github.com/top-coins/pkg/clog"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
@@ -98,7 +99,7 @@ func (c *CoinInfoCollector) getCoinInfo(ctx context.Context) ([]models.CoinInfo,
 	defer cancel()
 
 	resInfo := make([]models.CoinInfo, 0, len(c.fetchers))
-	infoCh := make(chan models.CoinInfo)
+	infoCh := make(chan models.CoinInfo, 1)
 	wg := sync.WaitGroup{}
 
 	var err error
@@ -113,9 +114,14 @@ func (c *CoinInfoCollector) getCoinInfo(ctx context.Context) ([]models.CoinInfo,
 			ctx, gorutSpan := c.tracer.StartNewSpan(ctx, gfnName)
 			defer gorutSpan.End()
 
-			info, fetchErr := fetcher.FetchInfo(ctx)
+			sourceName := fetcher.ResourceName()
+
+			info, fetchErr := metrics.DurationWithReturn(metrics.ClientDuration, func() (models.CoinInfo, error) {
+				return fetcher.FetchInfo(ctx)
+			}, sourceName)
+			metrics.IncResult(metrics.ClientRequestsTotal, fetchErr, sourceName)
 			if fetchErr != nil {
-				ctrace.FailSpan(gorutSpan, err)
+				ctrace.FailSpan(gorutSpan, fetchErr)
 
 				mu.Lock()
 				err = errors.Join(err, fetchErr)

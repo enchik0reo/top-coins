@@ -17,6 +17,12 @@ const (
 	LocalStdout SenderType = "local"
 )
 
+type MetricsServer struct {
+	Address     string        `env:"METRICS_ADDRESS" env-default:"localhost:9090" env-required:"true"`
+	Timeout     time.Duration `env:"METRICS_SERVER_TIMEOUT" env-default:"5s"`
+	IdleTimeout time.Duration `env:"METRICS_SERVER_IDLE_TIMEOUT" env-default:"90s"`
+}
+
 type KafkaProducer struct {
 	KafkaBrokers   []string      `env:"KAFKA_BROKERS" env-required:"true" env-default:"localhost:9092" env-separator:","`
 	KafkaInfoTopic string        `env:"KAFKA_INFO_TOPIC" env-required:"true"`
@@ -38,6 +44,7 @@ type FetcherConfig struct {
 	Kafka         KafkaProducer
 	OtelCollector OtelCollector
 	Sender        SenderType `env:"FETCHER_SENDER" env-default:"local"`
+	Metrics       MetricsServer
 
 	Env         models.Environment `env:"ENVIRONMENT" env-default:"local"`
 	FetchTicker time.Duration      `env:"FETCH_TICKER" env-default:"60s"`

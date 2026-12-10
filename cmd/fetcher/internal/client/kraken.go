@@ -38,16 +38,24 @@ type ticker struct {
 
 type KrakenClient struct {
 	*CoinsClient
-	url string
+
+	name clientName
+	url  string
 }
 
 func newKrakenClient(cl *CoinsClient) *KrakenClient {
 	bc := KrakenClient{
 		CoinsClient: cl,
-		url:         krakenURL,
+
+		name: kraken,
+		url:  krakenURL,
 	}
 
 	return &bc
+}
+
+func (c *KrakenClient) ResourceName() string {
+	return string(c.name)
 }
 
 func (c *KrakenClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) {
