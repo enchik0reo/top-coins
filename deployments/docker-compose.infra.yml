@@ -84,6 +84,19 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
 
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:v1.158.0
+    container_name: victoriametrics
+    restart: unless-stopped
+    ports:
+      - "8428:8428"
+    volumes:
+      - vmdata:/victoria-metrics-data
+    command:
+      - "-storageDataPath=/victoria-metrics-data"
+      - "-retentionPeriod=90d"
+      - "-httpListenAddr=:8428"
+
 volumes:
   pg_data:
   redis_data:
@@ -91,3 +104,4 @@ volumes:
   clickhouse_data:
   clickhouse_logs:
   grafana_data:
+  vmdata:

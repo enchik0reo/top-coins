@@ -7,6 +7,7 @@ data:
   CTX_TIMEOUT: "20s"
   HTTP_TIMEOUT: "5s"
   OTEL_COLLECTOR_ADDRESS: otel-collector.observability.svc.cluster.local:4317
+  METRICS_ADDRESS: "0.0.0.0:9090"
   FETCHER_SENDER: "kafka"
   FETCH_TICKER: "30s"
   FETCHER_NAME: "crypto-fetcher"
@@ -38,3 +39,18 @@ spec:
         envFrom:
         - configMapRef:
             name: fetcher-config
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fetcher-svc
+spec:
+  type: ClusterIP
+  selector:
+    app: fetcher
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: 9090
+      protocol: TCP

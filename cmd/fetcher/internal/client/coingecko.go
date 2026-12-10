@@ -24,16 +24,24 @@ type coingeckoCoinInfo struct {
 
 type CoingeckoClient struct {
 	*CoinsClient
-	url string
+
+	name clientName
+	url  string
 }
 
 func newCoingeckoClient(cl *CoinsClient) *CoingeckoClient {
 	bc := CoingeckoClient{
 		CoinsClient: cl,
-		url:         coingeckoURL,
+
+		name: coingecko,
+		url:  coingeckoURL,
 	}
 
 	return &bc
+}
+
+func (c *CoingeckoClient) ResourceName() string {
+	return string(c.name)
 }
 
 func (c *CoingeckoClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) {

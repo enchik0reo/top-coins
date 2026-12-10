@@ -23,16 +23,23 @@ type binanceCoinInfo struct {
 
 type BinanceClient struct {
 	*CoinsClient
-	url string
+
+	name clientName
+	url  string
 }
 
 func newBinanceClient(cl *CoinsClient) *BinanceClient {
 	bc := BinanceClient{
 		CoinsClient: cl,
+		name:        binance,
 		url:         binanceURL,
 	}
 
 	return &bc
+}
+
+func (c *BinanceClient) ResourceName() string {
+	return string(c.name)
 }
 
 func (c *BinanceClient) FetchInfo(ctx context.Context) (models.CoinInfo, error) {

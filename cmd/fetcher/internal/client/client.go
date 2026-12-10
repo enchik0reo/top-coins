@@ -14,6 +14,15 @@ import (
 	"github.com/top-coins/pkg/retry"
 )
 
+type clientName string
+
+const (
+	binance   clientName = "binance"
+	coinbase  clientName = "coinbase"
+	coingecko clientName = "coingecko"
+	kraken    clientName = "kraken"
+)
+
 var (
 	ErrorStatusCode      = errors.New("unexpected response status code")
 	ErrorEmptyPrice      = errors.New("empty price")

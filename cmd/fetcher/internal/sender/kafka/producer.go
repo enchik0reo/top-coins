@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/top-coins/cmd/fetcher/internal/config"
+	"github.com/top-coins/cmd/fetcher/internal/metrics"
 	"github.com/top-coins/pkg/clog"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
@@ -99,7 +100,11 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinsInfo []models.CoinInfo
 		Time:    time.Now(),
 	}
 
-	if err := p.writer.WriteMessages(ctx, message); err != nil {
+	err = metrics.Duration(metrics.KafkaProduceDuration, func() error {
+		return p.writer.WriteMessages(ctx, message)
+	}, p.cfg.KafkaInfoTopic)
+	metrics.IncResult(metrics.KafkaProduceTotal, err, p.cfg.KafkaInfoTopic)
+	if err != nil {
 		ctrace.FailSpan(stepSpan, err)
 
 		return errors.Wrap(err, fnName)

@@ -19,5 +19,4 @@ WORKDIR /root/
 
 COPY --from=builder /app/bin/gateway .
 
-EXPOSE 9090
 CMD [ "./gateway" ]

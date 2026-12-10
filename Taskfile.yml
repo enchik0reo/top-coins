@@ -98,7 +98,7 @@ tasks:
 
   k8s:load:
     desc: "Build and load local Docker images into kind cluster when sources change"
-    deps: [k8s:cluster:up, docker:build]
+    deps: [docker:build]
     sources:
       - cmd/**/*
       - pkg/**/*
@@ -114,7 +114,6 @@ tasks:
 
   k8s:envoy-gateway:up:
     desc: "Install (if needed) and wait for Envoy Gateway controller in kind cluster"
-    deps: [k8s:cluster:up]
     vars:
       MANIFEST: .cache/envoy-gateway-v1.10.0.yaml
     status:

@@ -10,6 +10,7 @@ import (
 
 	"github.com/top-coins/cmd/fetcher/internal/client"
 	"github.com/top-coins/cmd/fetcher/internal/config"
+	"github.com/top-coins/cmd/fetcher/internal/metrics"
 	"github.com/top-coins/cmd/fetcher/internal/sender"
 	"github.com/top-coins/cmd/fetcher/internal/service"
 	"github.com/top-coins/pkg/clog"
@@ -37,6 +38,7 @@ type App struct {
 	log                *clog.CustomLogger
 	tracer             *ctrace.CustomTracer
 	telemetryProviders *telemetry.Providers
+	metricsSrv         *metrics.MetricsServer
 }
 
 func New() *App {
@@ -57,12 +59,14 @@ func New() *App {
 
 	appLogger := clog.NewCustomLogger(cfg.ServiceName, cfg.Env, clog.WithTelemetryProvider(tProviders.LogProvider))
 	appTracer := ctrace.NewCustomTracer(cfg.ServiceName, tProviders.TraceProvider)
+	appMetricsSrv := metrics.NewServer(&cfg.Metrics, appLogger)
 
 	app := &App{
 		cfg:                cfg,
 		log:                appLogger,
 		tracer:             appTracer,
 		telemetryProviders: tProviders,
+		metricsSrv:         appMetricsSrv,
 	}
 
 	cfgStr, err := app.cfg.PrettyStr()
@@ -94,6 +98,14 @@ func (a *App) MustRun() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	go func() {
+		if err := a.metricsSrv.Start(); err != nil {
+			a.log.Error("Failed over working metrics sever", clog.Attr("error", err), clog.Attr("func", fnName))
+			os.Exit(1)
+		}
+	}()
+	a.log.Debug("Metrics server started successfully", clog.Attr("func", fnName))
+
 	infoCh := a.infoCollector.StartCollect(ctx)
 	a.log.Debug("Coin info collector started successfully", clog.Attr("func", fnName))
 
@@ -113,7 +125,6 @@ func (a *App) MustRun() {
 	})
 
 	a.log.Debug("Coin info sender started successfully", clog.Attr("func", fnName))
-
 	a.log.Info("Fetcher service started successfully")
 
 	stopCh := make(chan os.Signal, 1)
@@ -140,6 +151,10 @@ func (a *App) mustStop() {
 
 	if err := a.telemetryProviders.Shutdown(ctx); err != nil {
 		a.log.Warn("Fail to stop telemerty providers", clog.Attr("func", fnName))
+	}
+
+	if err := a.metricsSrv.Stop(ctx); err != nil {
+		a.log.Warn("Fail to stop metrics server", clog.Attr("func", fnName))
 	}
 
 	a.log.Info("Fetcher stopped gracefully")
