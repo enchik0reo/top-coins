@@ -12,6 +12,7 @@ import (
 	"github.com/top-coins/cmd/fetcher/internal/config"
 	"github.com/top-coins/cmd/fetcher/internal/metrics"
 	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/cmetrics"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
@@ -100,10 +101,10 @@ func (p *KafkaProducer) Publish(ctx context.Context, coinsInfo []models.CoinInfo
 		Time:    time.Now(),
 	}
 
-	err = metrics.Duration(metrics.KafkaProduceDuration, func() error {
+	err = cmetrics.Duration(metrics.KafkaProduceDuration, func() error {
 		return p.writer.WriteMessages(ctx, message)
 	}, p.cfg.KafkaInfoTopic)
-	metrics.IncResult(metrics.KafkaProduceTotal, err, p.cfg.KafkaInfoTopic)
+	cmetrics.IncResult(metrics.KafkaProduceTotal, err, p.cfg.KafkaInfoTopic)
 	if err != nil {
 		ctrace.FailSpan(stepSpan, err)
 

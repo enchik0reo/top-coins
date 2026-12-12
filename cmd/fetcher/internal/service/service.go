@@ -11,6 +11,7 @@ import (
 	"github.com/top-coins/cmd/fetcher/internal/contract"
 	"github.com/top-coins/cmd/fetcher/internal/metrics"
 	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/cmetrics"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 )
@@ -116,10 +117,10 @@ func (c *CoinInfoCollector) getCoinInfo(ctx context.Context) ([]models.CoinInfo,
 
 			sourceName := fetcher.ResourceName()
 
-			info, fetchErr := metrics.DurationWithReturn(metrics.ClientDuration, func() (models.CoinInfo, error) {
+			info, fetchErr := cmetrics.DurationWithReturn(metrics.ClientDuration, func() (models.CoinInfo, error) {
 				return fetcher.FetchInfo(ctx)
 			}, sourceName)
-			metrics.IncResult(metrics.ClientRequestsTotal, fetchErr, sourceName)
+			cmetrics.IncResult(metrics.ClientRequestsTotal, fetchErr, sourceName)
 			if fetchErr != nil {
 				ctrace.FailSpan(gorutSpan, fetchErr)
 

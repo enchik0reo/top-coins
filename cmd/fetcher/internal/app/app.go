@@ -10,10 +10,10 @@ import (
 
 	"github.com/top-coins/cmd/fetcher/internal/client"
 	"github.com/top-coins/cmd/fetcher/internal/config"
-	"github.com/top-coins/cmd/fetcher/internal/metrics"
 	"github.com/top-coins/cmd/fetcher/internal/sender"
 	"github.com/top-coins/cmd/fetcher/internal/service"
 	"github.com/top-coins/pkg/clog"
+	"github.com/top-coins/pkg/cmetrics"
 	"github.com/top-coins/pkg/ctrace"
 	"github.com/top-coins/pkg/models"
 	"github.com/top-coins/pkg/telemetry"
@@ -38,7 +38,7 @@ type App struct {
 	log                *clog.CustomLogger
 	tracer             *ctrace.CustomTracer
 	telemetryProviders *telemetry.Providers
-	metricsSrv         *metrics.MetricsServer
+	metricsSrv         *cmetrics.Server
 }
 
 func New() *App {
@@ -59,7 +59,7 @@ func New() *App {
 
 	appLogger := clog.NewCustomLogger(cfg.ServiceName, cfg.Env, clog.WithTelemetryProvider(tProviders.LogProvider))
 	appTracer := ctrace.NewCustomTracer(cfg.ServiceName, tProviders.TraceProvider)
-	appMetricsSrv := metrics.NewServer(&cfg.Metrics, appLogger)
+	appMetricsSrv := cmetrics.NewServer(cfg.Metrics.Address, cfg.Metrics.Timeout, cfg.Metrics.IdleTimeout)
 
 	app := &App{
 		cfg:                cfg,

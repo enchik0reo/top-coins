@@ -1,45 +1,43 @@
-package metrics
+package cmetrics
 
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-
-	"github.com/top-coins/cmd/fetcher/internal/config"
-	"github.com/top-coins/pkg/clog"
 )
 
-type MetricsServer struct {
+type Server struct {
 	httpSrv *http.Server
-
-	log *clog.CustomLogger
 }
 
-func NewServer(cfg *config.MetricsServer, l *clog.CustomLogger) *MetricsServer {
+type ServerCfg struct {
+	Address     string
+	Timeout     time.Duration
+	IdleTimeout time.Duration
+}
+
+func NewServer(address string, timeout, idleTimeout time.Duration) *Server {
 	mux := chi.NewMux()
 	mux.Handle("/metrics", promhttp.Handler())
 
 	srv := &http.Server{
-		Addr:         cfg.Address,
+		Addr:         address,
 		Handler:      mux,
-		ReadTimeout:  cfg.Timeout,
-		WriteTimeout: cfg.Timeout,
-		IdleTimeout:  cfg.IdleTimeout,
+		ReadTimeout:  timeout,
+		WriteTimeout: timeout,
+		IdleTimeout:  idleTimeout,
 	}
-	return &MetricsServer{
+	return &Server{
 		httpSrv: srv,
-
-		log: l,
 	}
 }
 
-func (s *MetricsServer) Start() error {
+func (s *Server) Start() error {
 	const fnName = "metrics server: start"
-
-	s.log.Debug("Metrics server is listening", clog.Attr("func", fnName), clog.Attr("addr", s.httpSrv.Addr))
 
 	err := s.httpSrv.ListenAndServe()
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -49,7 +47,7 @@ func (s *MetricsServer) Start() error {
 	return nil
 }
 
-func (s *MetricsServer) Stop(ctx context.Context) error {
+func (s *Server) Stop(ctx context.Context) error {
 	const fnName = "metrics server: stop"
 
 	if err := s.httpSrv.Shutdown(ctx); err != nil {
